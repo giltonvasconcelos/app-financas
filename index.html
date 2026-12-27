@@ -1544,7 +1544,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v12-20261227";
+const APP_VERSAO="financas-v13-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
