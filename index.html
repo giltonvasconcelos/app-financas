@@ -1068,47 +1068,67 @@ function viewGraficos(){
 
 /* ---------- Tela Planos e cotas ---------- */
 const fmtPreco=v=>v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-function planoAtual(){return PLANOS.find(p=>p.id===normalizarPlano(state).id)||PLANOS[0];}
-function cotaPerfisAtual(){const p=planoAtual();return p.cotaPerfis+(p.id==="gratuito"?0:state.plano.extras);}
+// Conta dono/administrador do app: marca no banco (public.app_donos),
+// gravável só pelo SQL Editor/service_role — cliente nenhum se promove.
+// O app só LÊ a própria marca (RLS: select da própria linha) e guarda o
+// resultado amarrado ao user_id da sessão; sem sessão, não há dono.
+const PLANO_DONO={id:"dono",nome:"Dono",para:"Conta do dono do aplicativo",precoMes:0,precoAno:0,cotaPerfis:null,cotaPessoas:null,
+ itens:["Perfis sem limite","Pessoas sem limite","Todos os recursos liberados","Sem cobrança"]};
+function contaDono(){
+  const sy=(state&&state.sync)||{};
+  return !!(sy.donoApp===true&&sy.usuario&&sy.usuario.id&&sy.donoUserId===sy.usuario.id);
+}
+function planoAtual(){if(contaDono())return PLANO_DONO;return PLANOS.find(p=>p.id===normalizarPlano(state).id)||PLANOS[0];}
+function cotaPerfisAtual(){const p=planoAtual();if(p.cotaPerfis===null)return null;return p.cotaPerfis+(p.id==="gratuito"?0:state.plano.extras);}
+function perfisReais(){return (state.perfis||[]).filter(p=>!p.exemplo);}
 function pessoasDaConta(){
-  const nomes=new Set();
-  state.perfis.forEach(p=>(p.membros||[]).forEach(m=>{const n=String(m.nome||"").trim().toLowerCase();if(n)nomes.add(n);}));
-  return nomes;
+  // Cota de pessoas conta acesso real à conta (dono + convite aceito com
+  // userId/e-mail). Nome local em "membros" (ex.: cônjuge que só aparece em
+  // "quem lançou", sem login próprio) NÃO é assento e não gera cobrança.
+  const pessoas=new Set(["__dono__"]);
+  perfisReais().forEach(p=>(p.membros||[]).forEach(m=>{
+    const id=m.userId||m.usuarioId||(m.conviteAceito&&m.email?String(m.email).trim().toLowerCase():null);
+    if(id)pessoas.add(String(id));
+  }));
+  return pessoas;
 }
 function usoPlano(){
   const p=planoAtual();
-  return {plano:p,perfis:state.perfis.length,cotaPerfis:cotaPerfisAtual(),
+  return {plano:p,perfis:perfisReais().length,cotaPerfis:cotaPerfisAtual(),
     pessoas:pessoasDaConta().size,cotaPessoas:p.cotaPessoas};
 }
-function acimaDaCota(u){u=u||usoPlano();return u.perfis>u.cotaPerfis||(u.cotaPessoas!==null&&u.pessoas>u.cotaPessoas);}
+function acimaDaCota(u){u=u||usoPlano();if(u.plano&&u.plano.id==="dono")return false;return (u.cotaPerfis!==null&&u.perfis>u.cotaPerfis)||(u.cotaPessoas!==null&&u.pessoas>u.cotaPessoas);}
 function textoUsoPlano(u){
   u=u||usoPlano();
+  if(u.plano&&u.plano.id==="dono")return u.perfis+" perfil(is) • "+u.pessoas+" pessoa(s) — sem limite";
   return u.perfis+" de "+u.cotaPerfis+" perfil(is) • "+u.pessoas+(u.cotaPessoas!==null?" de "+u.cotaPessoas:"")+" pessoa(s)";
 }
 function avisoUpgradeHTML(){
   const u=usoPlano();if(!acimaDaCota(u))return "";
-  return `<div class="aviso">⚠️ Você está acima da cota do plano <strong>${esc(u.plano.nome)}</strong> (${esc(textoUsoPlano(u))}). <strong>Nada foi bloqueado nem apagado</strong> — ${view==="planos"?"para regularizar, escolha um plano maior abaixo":'para regularizar, faça upgrade em <button style="text-decoration:underline;font-weight:700" onclick="ir(\'planos\')">Mais → Planos</button>'}.</div>`;
+  return `<div class="aviso">ℹ️ Seu uso atual (${esc(textoUsoPlano(u))}) passa da cota do plano <strong>${esc(u.plano.nome)}</strong>. <strong>Nada foi bloqueado, apagado ou cobrado</strong> — perfis e pessoas já existentes continuam como estão. Plano maior só entra se você quiser ampliar no futuro${view==="planos"?"":" (veja em Mais → Planos)"}.</div>`;
 }
 function confirmarAcimaDaCota(oque){
+  if(contaDono())return true;
   const u=usoPlano();
   return confirm("⚠️ Limite do plano "+u.plano.nome+" atingido ("+textoUsoPlano(u)+").\n\n"
-    +"Criar "+oque+" passa da cota. Nesta etapa nada é bloqueado nem apagado — o aviso é para você avaliar o upgrade em Mais → Planos.\n\nCriar mesmo assim?");
+    +"Criar "+oque+" passa da cota. Nada é bloqueado, apagado ou cobrado nesta etapa — o aviso é só para você conhecer os planos em Mais → Planos.\n\nCriar mesmo assim?");
 }
 function selecionarPlano(id){
+  if(contaDono())return; // dono não seleciona plano de cliente
   const novo=PLANOS.find(p=>p.id===id);if(!novo)return;
   const extras=id==="gratuito"?0:state.plano.extras;
   const cota=novo.cotaPerfis+extras,pessoas=pessoasDaConta().size;
-  if(state.perfis.length>cota||(novo.cotaPessoas!==null&&pessoas>novo.cotaPessoas)){
-    if(!confirm("Você usa "+state.perfis.length+" perfil(is) e "+pessoas+" pessoa(s), acima da cota do plano "+novo.nome
+  if(perfisReais().length>cota||(novo.cotaPessoas!==null&&pessoas>novo.cotaPessoas)){
+    if(!confirm("Você usa "+perfisReais().length+" perfil(is) e "+pessoas+" pessoa(s), acima da cota do plano "+novo.nome
       +" ("+cota+" perfil(is)"+(novo.cotaPessoas!==null?", "+novo.cotaPessoas+" pessoa(s)":"")+").\n\n"
-      +"Selecionar mesmo assim? Nenhum dado será bloqueado ou apagado; o app só mostrará o aviso de upgrade."))return;
+      +"Selecionar mesmo assim? Nenhum dado será bloqueado, apagado ou cobrado; o app só mostrará o uso atual."))return;
   }
   state.plano.id=id;if(id==="gratuito")state.plano.extras=0;
   salvar();render();
 }
 function mudarPeriodoPlano(periodo){state.plano.periodo=periodo==="anual"?"anual":"mensal";salvar();render();}
 function mudarExtrasPlano(delta){
-  if(state.plano.id==="gratuito")return;
+  if(contaDono()||state.plano.id==="gratuito")return;
   state.plano.extras=Math.max(0,Math.min(90,state.plano.extras+delta));
   salvar();render();
 }
@@ -1117,8 +1137,8 @@ function precoPlanoTexto(p,periodo){
   return periodo==="anual"?fmtPreco(p.precoAno)+"/ano":fmtPreco(p.precoMes)+"/mês";
 }
 function viewPlanos(){
-  const u=usoPlano(),periodo=state.plano.periodo,atual=u.plano;
-  const extras=atual.id==="gratuito"?0:state.plano.extras;
+  const u=usoPlano(),periodo=state.plano.periodo,atual=u.plano,dono=atual.id==="dono";
+  const extras=(dono||atual.id==="gratuito")?0:state.plano.extras;
   const totalMes=atual.precoMes+extras*PRECO_PERFIL_EXTRA;
   const totalAno=atual.precoAno+extras*PRECO_PERFIL_EXTRA*12;
   const barra=(usado,cota)=>{
@@ -1128,32 +1148,36 @@ function viewPlanos(){
     return `<div class="prog"><div style="width:${pct.toFixed(0)}%;background:${cor}"></div></div>`;
   };
   return `${headerPerfil()}<h2>💎 Planos</h2>
-  <p class="muted">Todos os recursos liberados nos planos pagos — o que muda é a quantidade de perfis e de pessoas. Atingir o limite só gera aviso de upgrade: <strong style="color:#fff">nenhum dado é bloqueado ou apagado</strong>.</p>
+  ${dono?`<p class="muted">Você é o <strong style="color:#fff">dono do aplicativo</strong>: esta conta não tem limite de perfis nem de pessoas e não entra na cobrança. Os planos abaixo são os dos clientes.</p>`
+    :`<p class="muted">Todos os recursos liberados nos planos pagos — o que muda é a quantidade de perfis e de pessoas. Atingir o limite só gera aviso de upgrade: <strong style="color:#fff">nenhum dado é bloqueado ou apagado</strong>.</p>`}
   ${avisoUpgradeHTML()}
-  <div class="card"><strong>Seu plano atual: ${esc(atual.nome)}</strong>
+  <div class="card"><strong>${dono?"👑 Dono — sem limite":"Seu plano atual: "+esc(atual.nome)}</strong>
     <p class="muted" style="margin-top:6px">Uso: ${esc(textoUsoPlano(u))}${extras?" (inclui "+extras+" perfil(is) extra(s))":""}</p>
-    <p class="muted" style="margin-top:10px">Perfis — ${u.perfis} de ${u.cotaPerfis}</p>${barra(u.perfis,u.cotaPerfis)}
-    <p class="muted" style="margin-top:10px">Pessoas — ${u.pessoas}${u.cotaPessoas!==null?" de "+u.cotaPessoas:" (sem cota neste plano)"}</p>${barra(u.pessoas,u.cotaPessoas)}
+    <p class="muted" style="margin-top:10px">Perfis — ${u.perfis}${u.cotaPerfis!==null?" de "+u.cotaPerfis:" (sem limite)"}</p>${barra(u.perfis,u.cotaPerfis)}
+    <p class="muted" style="margin-top:10px">Pessoas — ${u.pessoas}${u.cotaPessoas!==null?" de "+u.cotaPessoas:" (sem limite)"}</p>${barra(u.pessoas,u.cotaPessoas)}
     ${atual.id!=="gratuito"?`<p class="muted" style="margin-top:12px">Valor do plano: <strong style="color:#fff">${periodo==="anual"?fmtPreco(totalAno)+"/ano":fmtPreco(totalMes)+"/mês"}</strong>${extras?" ("+fmtPreco(periodo==="anual"?atual.precoAno:atual.precoMes)+" + "+extras+" × "+fmtPreco(PRECO_PERFIL_EXTRA)+"/mês de perfil extra)":""}</p>
     <div class="row" style="margin-top:10px"><span class="muted">Perfis extras (+${fmtPreco(PRECO_PERFIL_EXTRA)}/mês cada):</span>
       <button class="btn sec" style="width:auto;padding:8px 16px;margin:0" onclick="mudarExtrasPlano(-1)" ${extras?"":"disabled"}>−</button>
       <strong>${extras}</strong>
       <button class="btn sec" style="width:auto;padding:8px 16px;margin:0" onclick="mudarExtrasPlano(1)">+</button></div>`:""}
-    <p class="muted" style="margin-top:10px">Nesta etapa a escolha do plano é <strong style="color:#fff">só local, sem cobrança real</strong>. A assinatura de verdade entra com a conta online (login e sincronização).</p>
+    ${dono?`<p class="muted" style="margin-top:10px">Marca de dono gravada no banco e conferida a cada login/sincronização. Sair da conta volta a valer o plano local até entrar de novo.</p>`
+      :`<p class="muted" style="margin-top:10px">Nesta etapa a escolha do plano é <strong style="color:#fff">só local, sem cobrança real</strong>. A assinatura de verdade entra com a conta online (login e sincronização).</p>`}
   </div>
+  ${dono?`<p class="muted" style="margin-top:16px"><strong style="color:#fff">Planos dos clientes</strong> (referência — não se aplicam à sua conta):</p>`:""}
   <div class="status-chips" style="margin-top:16px"><span class="lab">Período:</span>
     <button class="${periodo==="mensal"?"ativo":""}" onclick="mudarPeriodoPlano('mensal')">Mensal</button>
     <button class="${periodo==="anual"?"ativo":""}" onclick="mudarPeriodoPlano('anual')">Anual (2 meses de desconto)</button></div>
-  ${PLANOS.map(p=>`<div class="card" ${p.id===atual.id?'style="border:2px solid var(--accent2)"':""}>
+  ${PLANOS.map(p=>`<div class="card" ${!dono&&p.id===atual.id?'style="border:2px solid var(--accent2)"':""}>
     <div class="row"><strong style="font-size:1.15rem">${esc(p.nome)}</strong>
     ${p.destaque?'<span class="badge-alerta ok">MAIS PROCURADO</span>':""}
-    ${p.id===atual.id?'<span class="badge-alerta atencao" style="margin-left:auto">PLANO ATUAL</span>':""}</div>
+    ${!dono&&p.id===atual.id?'<span class="badge-alerta atencao" style="margin-left:auto">PLANO ATUAL</span>':""}</div>
     <p class="muted" style="margin-top:4px">${esc(p.para)}</p>
     <p style="margin-top:10px"><strong style="font-size:1.5rem">${precoPlanoTexto(p,periodo)}</strong>
     ${p.id!=="gratuito"?`<span class="muted"> · ${periodo==="anual"?"equivale a "+fmtPreco(p.precoAno/12)+"/mês":"ou "+fmtPreco(p.precoAno)+"/ano"}</span>`:'<span class="muted"> para sempre, no essencial</span>'}</p>
     <p class="muted" style="margin-top:6px">Até ${p.cotaPerfis} perfil(is)${p.cotaPessoas!==null?" • até "+p.cotaPessoas+" pessoa(s)":" • sem cota de pessoas"}${p.id!=="gratuito"?" • perfil extra +"+fmtPreco(PRECO_PERFIL_EXTRA)+"/mês":""}</p>
     <ul style="list-style:none;margin-top:10px">${p.itens.map(i=>`<li style="padding:4px 0;color:var(--muted)">✓ ${esc(i)}</li>`).join("")}</ul>
-    ${p.id===atual.id?`<button class="btn sec" disabled>Plano atual</button>`
+    ${dono?`<button class="btn sec" disabled>Plano de cliente — não se aplica ao dono</button>`
+      :p.id===atual.id?`<button class="btn sec" disabled>Plano atual</button>`
       :`<button class="btn" onclick="selecionarPlano('${p.id}')">Usar o plano ${esc(p.nome)} (local, sem cobrança)</button>`}
   </div>`).join("")}
   <div class="card"><strong>Sem letra miúda</strong>
@@ -1403,9 +1427,29 @@ function syncParaLocal(colecao,r){
   e.atualizadoEm=r.atualizado_em;
   return e;
 }
+function syncAdotarPerfilRemoto(r){
+  // Restauração/login em outro aparelho pode trazer o MESMO perfil com id
+  // local diferente do id já sincronizado. Se há exatamente um perfil local
+  // real com mesmo nome+tipo e id diferente, adota o id remoto remapeando
+  // referências — em vez de criar um segundo perfil igual. Ambíguo: não mexe.
+  if(!r||r.excluido_em)return false;
+  const norm=v=>String(v||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  if((state.perfis||[]).some(p=>p.id===r.id))return false;
+  const cand=(state.perfis||[]).filter(p=>!p.exemplo&&norm(p.nome)===norm(r.nome)&&norm(p.tipo)===norm(r.tipo));
+  if(cand.length!==1)return false;
+  const velho=cand[0].id, novo=r.id;
+  cand[0].id=novo;
+  Object.keys(COLECOES_SYNC).forEach(c=>(state[c]||[]).forEach(e=>{if(e.perfilId===velho)e.perfilId=novo;}));
+  if(state.activeProfileId===velho)state.activeProfileId=novo;
+  const s=syncEstado();
+  s.fila.forEach(f=>{if(f.id===velho)f.id=novo;if(f.perfilId===velho)f.perfilId=novo;});
+  s.excluidos.forEach(f=>{if(f.id===velho)f.id=novo;if(f.perfilId===velho)f.perfilId=novo;});
+  return true;
+}
 function syncMesclar(colecao,remotos){
   // LWW por atualizado_em; tombstone remoto remove local sem ressuscitar.
   let aplicados=0;
+  if(colecao==="perfis")(remotos||[]).forEach(r=>syncAdotarPerfilRemoto(r));
   (remotos||[]).forEach(r=>{
     const lista=state[colecao]||(state[colecao]=[]);
     const i=lista.findIndex(x=>x.id===r.id);
@@ -1460,6 +1504,28 @@ async function syncGarantirMembro(){
     headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=ignore-duplicates,return=minimal"}),
     body:JSON.stringify(linhas)});
   if(!resp.ok)throw new Error("membro do perfil: HTTP "+resp.status+" "+(await resp.text()).slice(0,180));
+}
+async function syncVerificarDono(){
+  // Lê a marca de dono do app (public.app_donos). RLS só deixa ler a
+  // própria linha e ninguém grava pelo app: promoção é só no SQL Editor.
+  // Tabela ainda não criada (404) ou sem rede: mantém o último resultado
+  // amarrado a este usuário, sem travar a sincronização.
+  const s=syncEstado();
+  if(!SYNC_ATIVO||!s.sessao||!s.usuario||!s.usuario.id)return contaDono();
+  try{
+    await syncRenovarSessao(false);
+    const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/app_donos?select=user_id&user_id=eq."+
+      encodeURIComponent(s.usuario.id),{headers:syncCabecalhos()});
+    if(resp.status===404||resp.status===400)return contaDono();
+    if(!resp.ok)return contaDono();
+    const linhas=await resp.json();
+    const eh=Array.isArray(linhas)&&linhas.length>0;
+    if(s.donoApp!==eh||s.donoUserId!==s.usuario.id){
+      s.donoApp=eh;s.donoUserId=s.usuario.id;s.donoVerificadoEm=new Date().toISOString();
+      salvar();render();
+    }
+    return eh;
+  }catch(e){return contaDono();}
 }
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
@@ -1557,6 +1623,7 @@ async function syncAgora(){
   if(!SYNC_ATIVO)return {ok:false,motivo:"desligado"};
   const s=syncEstado();
   try{
+    await syncVerificarDono();
     const push=await syncPush();
     await syncPull();
     s.ultimoErro=push.falhas.length?
@@ -1596,7 +1663,7 @@ async function syncConfirmarCodigoEmail(email,codigo){
   s.sessao={access_token:sessao.access_token,refresh_token:sessao.refresh_token,
     expiraEm:Date.now()+1000*(sessao.expires_in||3600)};
   if(sessao.user)s.usuario={id:sessao.user.id,email:sessao.user.email};
-  salvar();
+  salvar();syncVerificarDono();
   return {entrou:true};
 }
 let syncErroRetorno="";
@@ -1641,11 +1708,14 @@ async function entradaConfirmarCodigo(){
 async function entradaConfirmarMigracao(){
   if(!confirm("Enviar os dados deste aparelho para a sua conta e sincronizar? Faça backup antes se quiser voltar atrás."))return;
   const s=syncEstado();s.migracaoPendente=false;s.migracaoConfirmada=true;
+  // Pull primeiro: se a conta já tem este perfil (outro aparelho/restauração),
+  // adota o id existente em vez de enviar um duplicado.
+  try{await syncPull();}catch(e){console.warn("Pull pré-migração:",e.message);}
   syncBootstrap();salvar();const r=await syncAgora();render();
   alert(r&&r.fila?("Ficaram "+r.fila+" pendente(s) na fila — veja o erro na tela Conta e sincronização. Nada se perdeu neste aparelho.")
     :"Sincronização ligada e fila vazia. Sem internet, o app continua offline e envia ao reconectar.");
 }
-function entradaSair(){const s=syncEstado();s.sessao=null;s.usuario=null;salvar();render();}
+function entradaSair(){const s=syncEstado();s.sessao=null;s.usuario=null;s.donoApp=false;s.donoUserId=null;salvar();render();}
 function viewEntrada(){
   const fila=syncEstado().fila.length;
   const sessao=syncEstado().sessao, usuario=syncEstado().usuario;
@@ -3885,7 +3955,7 @@ const num=id=>parseFloat(String(val(id)).replace(",","."))||0;
 
 function formPerfil(){
   const cfg=configPadrao("simples");
-  abrirModal(`<h2>Novo perfil</h2>${usoPlano().perfis>=cotaPerfisAtual()?avisoUpgradeHTML()||`<div class="aviso">⚠️ Você já usa ${usoPlano().perfis} de ${cotaPerfisAtual()} perfil(is) do plano ${esc(planoAtual().nome)}. Criar outro passa da cota — nada é bloqueado, mas vale avaliar o upgrade em Mais → Planos.</div>`:""}
+  abrirModal(`<h2>Novo perfil</h2>${cotaPerfisAtual()!==null&&usoPlano().perfis>=cotaPerfisAtual()?avisoUpgradeHTML()||`<div class="aviso">⚠️ Você já usa ${usoPlano().perfis} de ${cotaPerfisAtual()} perfil(is) do plano ${esc(planoAtual().nome)}. Criar outro passa da cota — nada é bloqueado, mas vale avaliar o upgrade em Mais → Planos.</div>`:""}
   <label>Nome<input id="f-nome" placeholder="Ex.: Familiar, MEI, Empresa Cliente B"></label>
   <label>Tipo<select id="f-tipo"><option value="pessoal">Pessoal</option><option value="familiar">Familiar (conjunto)</option><option value="empresarial">Empresarial / MEI / Cliente</option></select></label>
   <label>Seu nome neste perfil<input id="f-dono" value="Você"></label>
@@ -3911,7 +3981,7 @@ function salvarPerfil(){
   if(!cfg.modulos.relatorios)cfg.paineis.analise=false;
   if(!cfg.modulos.orcamentos)cfg.paineis.orcamentos=false;
   if(!cfg.modulos.metas)cfg.paineis.metas=false;
-  if(state.perfis.length>=cotaPerfisAtual()&&!confirmarAcimaDaCota("este perfil"))return;
+  if(cotaPerfisAtual()!==null&&perfisReais().length>=cotaPerfisAtual()&&!confirmarAcimaDaCota("este perfil"))return;
   const modeloCat=val("f-modelo-cat")||"enxuto";
   const p={id:uid(),nome,tipo:val("f-tipo"),cor:CORES[state.perfis.length%CORES.length],membros:[{nome:val("f-dono").trim()||"Você",papel:"dono"}],config:cfg,modeloCategorias:modeloCat};
   state.perfis.push(p);
@@ -3923,15 +3993,14 @@ function formConvite(){
   <label>Perfil<select id="f-perfil">${state.perfis.map(p=>`<option value="${p.id}">${esc(p.nome)}</option>`).join("")}</select></label>
   <label>Nome da pessoa<input id="f-nome" placeholder="Ex.: Pessoa 2"></label>
   <label>Papel<select id="f-papel"><option value="editor">Editor (lança e edita)</option><option value="leitor">Leitor (só vê)</option></select></label>
-  <p class="muted">Nesta etapa local o convite apenas registra a pessoa no perfil. O convite real por e-mail/link e a sincronização entram com o Supabase.</p>
+  <p class="muted">Nesta etapa o convite apenas registra o nome no perfil (para "quem lançou") e não ocupa vaga de plano. O convite real por e-mail/link, com login próprio, é que contará como pessoa.</p>
   <button class="btn" onclick="salvarConvite()">Adicionar ao perfil</button>
   <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
 }
 function salvarConvite(){
   const p=state.perfis.find(x=>x.id===val("f-perfil"));const nome=val("f-nome").trim();
   if(!p||!nome)return alert("Informe o nome da pessoa.");
-  const uConv=usoPlano();
-  if(uConv.cotaPessoas!==null&&uConv.pessoas>=uConv.cotaPessoas&&!pessoasDaConta().has(nome.toLowerCase())&&!confirmarAcimaDaCota("o convite de "+nome))return;
+  // Nome local não ocupa assento: só convite aceito com login conta na cota.
   p.membros.push({nome,papel:val("f-papel")});salvar();fecharModal();render();
 }
 function formConta(id){
@@ -4540,6 +4609,7 @@ document.addEventListener("click",e=>{
 });
 syncCapturarSessao();
 render();
+if(SYNC_ATIVO&&syncEstado().sessao)syncVerificarDono();
 if(SYNC_ATIVO&&syncEstado().sessao&&syncEstado().migracaoConfirmada)syncAgora();
 </script>
 <script>
