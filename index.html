@@ -1451,9 +1451,13 @@ async function syncGarantirMembro(){
   if(!s.usuario||!s.usuario.id)return;
   const linhas=(state.perfis||[]).map(pf=>({perfil_id:pf.id,user_id:s.usuario.id,papel:"dono"}));
   if(!linhas.length)return;
+  // ignore-duplicates (ON CONFLICT DO NOTHING): merge-duplicates vira
+  // INSERT..ON CONFLICT DO UPDATE e o Postgres exige a política de UPDATE
+  // ("dono gerencia" = eh_dono), que é falsa antes da 1ª linha existir —
+  // círculo fechado, 403/42501 mesmo com a política de INSERT correta.
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/perfil_membros",{
     method:"POST",
-    headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=merge-duplicates,return=minimal"}),
+    headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=ignore-duplicates,return=minimal"}),
     body:JSON.stringify(linhas)});
   if(!resp.ok)throw new Error("membro do perfil: HTTP "+resp.status+" "+(await resp.text()).slice(0,180));
 }
