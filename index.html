@@ -1038,11 +1038,137 @@ function avisoDuplicadoHTML(p){
   const u=usuarioAtualSync();
   const este=p.donoId&&u&&p.donoId===u.id?"este é o seu perfil"
     :p.compartilhado?"este é o perfil compartilhado com você":"dono deste ainda não conferido";
-  return `<div class="aviso" style="margin:8px 0">⚠️ Há ${dup.length+1} perfis chamados <strong>${esc(p.nome)}</strong> neste aparelho (${este}; código ${codigoPerfil(p)}). São perfis separados — confira em Pessoas e convites qual é o compartilhado antes de lançar, convidar ou apagar.</div>`;
+  return `<div class="aviso" style="margin:8px 0">⚠️ Há ${dup.length+1} perfis chamados <strong>${esc(p.nome)}</strong> neste aparelho (${este}; código ${codigoPerfil(p)}). São perfis separados — não lance na cópia errada.<br><button class="btn" style="margin-top:10px" onclick="formResolverDuplicado('${p.id}')">🧭 Resolver duplicado com segurança</button></div>`;
+}
+
+/* ---------- Resolver perfil duplicado (v30) ----------
+   Caso Familiar Leonice (PC) × Gilton: comparar contagens/saldos,
+   aceitar o convite como editora e só então arquivar/excluir a cópia
+   própria, com backup baixado + confirmação digitada. Nunca apaga
+   perfil compartilhado nem o único perfil do aparelho. */
+let resolverDuplicadoCtx=null;
+function grupoDuplicado(p){
+  if(!p)return [];
+  const dup=perfisDuplicados(p);
+  return [p,...dup].filter((x,i,a)=>a.findIndex(y=>y.id===x.id)===i);
+}
+function resumoPerfilDuplicado(p){
+  const tx=doPerfil(state.transacoes,p.id);
+  const datas=tx.map(t=>t.data).filter(Boolean).sort();
+  return {contas:doPerfil(state.contas,p.id).length,
+    cartoes:doPerfil(state.cartoes,p.id).length,
+    categorias:doPerfil(state.categorias,p.id).length,
+    transacoes:tx.length,
+    orcamentos:doPerfil(state.orcamentos||[],p.id).length,
+    metas:doPerfil(state.metas||[],p.id).length,
+    saldo:saldoPerfil(p.id,mesAtual),previsto:saldoPerfil(p.id,mesAtual,true),
+    primeira:datas[0]||"",ultima:datas[datas.length-1]||""};
+}
+function rotuloPapelDuplicado(p){
+  const papel=papelNoPerfil(p);
+  if(p.compartilhado||(p.donoId&&usuarioAtualSync()&&p.donoId!==usuarioAtualSync().id))
+    return papel==="editor"?"✏️ Compartilhado — você é editor(a)":
+      papel==="leitor"?"👁️ Compartilhado — você é leitor(a)":"🚫 Compartilhado — acesso a conferir";
+  return papel==="dono"?"👑 Sua cópia — você é dono(a)":"🚫 Acesso a conferir";
+}
+function formResolverDuplicado(perfilId){
+  const p=syncPerfilPorId(perfilId)||perfilAtivo();if(!p)return;
+  resolverDuplicadoCtx={perfilId:p.id,backupBaixado:false};
+  renderResolverDuplicado();
+}
+function renderResolverDuplicado(){
+  const ctx=resolverDuplicadoCtx;if(!ctx)return;
+  const base=syncPerfilPorId(ctx.perfilId);if(!base)return fecharModal();
+  const grupo=grupoDuplicado(base);
+  const u=usuarioAtualSync(),s=syncEstado();
+  const compartilhado=grupo.find(p=>p.compartilhado||
+    (p.donoId&&u&&p.donoId!==u.id));
+  const manter=compartilhado&&papelNoPerfil(compartilhado)!=="sem-acesso"?compartilhado:null;
+  const cards=grupo.map(p=>{
+    const r=resumoPerfilDuplicado(p),papel=papelNoPerfil(p);
+    const ehManter=manter&&p.id===manter.id;
+    const ehCopiaPropria=papel==="dono"&&!ehManter;
+    return `<div class="card" style="margin:10px 0;padding:14px">
+      <strong>${esc(p.nome)}</strong> <span class="papel-selo">${rotuloPapelDuplicado(p)}</span>
+      ${p.arquivadoDuplicado?'<span class="papel-selo">📦 Arquivado</span>':""}
+      <p class="muted" style="margin:6px 0">Código ${codigoPerfil(p)} • ${esc(membrosCardTexto(p))}</p>
+      <p style="margin:6px 0"><strong>Saldo ${esc(nomeMesBR(mesAtual))}: ${fmt(r.saldo)}</strong><br>
+      <span class="muted">Previsto: ${fmt(r.previsto)}</span></p>
+      <p class="muted" style="margin:6px 0">${r.transacoes} lançamento(s) • ${r.contas} conta(s) • ${r.cartoes} cartão(ões)<br>
+      ${r.categorias} categoria(s) • ${r.orcamentos} orçamento(s) • ${r.metas} meta(s)${
+      r.primeira?`<br>Período: ${fmtDataBR(r.primeira)} a ${fmtDataBR(r.ultima)}`:""}</p>
+      ${ehManter?'<p style="color:var(--accent2);font-weight:700">✅ Este é o perfil para manter e usar.</p>':""}
+      ${ehCopiaPropria&&manter?`
+        ${p.arquivadoDuplicado
+          ?`<button class="btn sec" onclick="restaurarCopiaDuplicada('${p.id}')">↩ Restaurar cópia arquivada</button>`
+          :`<button class="btn sec" onclick="arquivarCopiaDuplicada('${p.id}','${manter.id}')">📦 Arquivar esta cópia (recomendado)</button>`}
+        <button class="btn danger" ${ctx.backupBaixado?"":"disabled style=\"opacity:.45\""}
+          onclick="excluirCopiaDuplicada('${p.id}','${manter.id}')">🗑️ Excluir esta cópia</button>
+        ${ctx.backupBaixado?"":'<p class="muted">Excluir só libera depois de baixar o backup completo abaixo.</p>'}`:""}
+    </div>`;}).join("");
+  abrirModal(`<h2>🧭 Resolver perfil duplicado</h2>
+  <p class="muted">Conta conectada: <strong>${esc(u?u.email||"":"sem login")}</strong><br>
+  Versão ${APP_VERSAO.replace("financas-","")} • nada é apagado nesta comparação.</p>
+  <h3 style="margin-top:14px">1. Compare contagens e saldos</h3>${cards}
+  <h3 style="margin-top:14px">2. Entre no perfil compartilhado como editora</h3>
+  ${manter?`<p>✅ Você já tem acesso ao compartilhado como <strong>${papelNoPerfil(manter)==="editor"?"editor(a)":"leitor(a)"}</strong>.${papelNoPerfil(manter)==="leitor"?" Se precisa lançar/editar, peça ao dono para mudar seu papel para Editor em Pessoas e convites.":""}</p>`
+    :s.convitePendente?`<p>Há um convite pendente neste aparelho. Antes de aceitar, confirme com quem convidou que o papel é <strong>Editor</strong> (não Leitor). Aceitar baixa o perfil compartilhado sem apagar sua cópia.</p>
+      <button class="btn" onclick="aceitarConviteEmail()">✉️ Aceitar convite e baixar o compartilhado</button>`
+    :`<p class="muted">O compartilhado ainda não está neste aparelho. Quem convida deve mudar o convite pendente para <strong>Editor</strong> e reenviar o link; abra o link logada no e-mail convidado e aceite. Só depois arquive/exclua a cópia.</p>`}
+  <h3 style="margin-top:14px">3. Backup antes de arquivar ou excluir</h3>
+  <button class="btn sec" onclick="baixarBackupResolverDuplicado()">⬇️ Baixar backup completo (JSON)</button>
+  ${ctx.backupBaixado?'<p style="color:var(--accent2);font-weight:700">✅ Backup baixado nesta sessão.</p>':""}
+  <p class="muted">Arquivar é reversível e recomendado. Excluir pede digitar EXCLUIR, mostra as contagens de novo e só vale para a sua cópia — nunca para o compartilhado.</p>
+  <button class="btn sec" onclick="fecharModal();render()">Fechar sem alterar</button>`);
+}
+function baixarBackupResolverDuplicado(){
+  exportarBackup();
+  if(resolverDuplicadoCtx)resolverDuplicadoCtx.backupBaixado=true;
+  renderResolverDuplicado();
+}
+function arquivarCopiaDuplicada(copiaId,manterId){
+  const copia=syncPerfilPorId(copiaId),manter=syncPerfilPorId(manterId);
+  if(!copia||!manter||papelNoPerfil(copia)!=="dono"||papelNoPerfil(manter)==="sem-acesso")
+    return alert("Não foi possível arquivar: confira se o compartilhado já foi aceito.");
+  const r=resumoPerfilDuplicado(copia);
+  if(!confirm("Arquivar a sua cópia “"+copia.nome+"” (código "+codigoPerfil(copia)+")?\n\n"+
+    r.transacoes+" lançamento(s), saldo "+fmt(r.saldo)+".\n"+
+    "Ela sai da lista principal, nada é apagado e dá para restaurar. "+
+    "O perfil ativo passa a ser o compartilhado."))return;
+  copia.arquivadoDuplicado=true;copia.arquivadoDuplicadoEm=new Date().toISOString();
+  state.activeProfileId=manter.id;salvar();renderResolverDuplicado();render();
+  mostrarToast("Cópia arquivada. Perfil compartilhado ativo.");
+}
+function restaurarCopiaDuplicada(copiaId){
+  const copia=syncPerfilPorId(copiaId);if(!copia)return;
+  delete copia.arquivadoDuplicado;delete copia.arquivadoDuplicadoEm;
+  salvar();renderResolverDuplicado();render();mostrarToast("Cópia restaurada na lista.");
+}
+function excluirCopiaDuplicada(copiaId,manterId){
+  const copia=syncPerfilPorId(copiaId),manter=syncPerfilPorId(manterId);
+  const ctx=resolverDuplicadoCtx;
+  if(!ctx||!ctx.backupBaixado)return alert("Baixe o backup completo antes de excluir.");
+  if(!copia||!manter||copia.id===manter.id||papelNoPerfil(copia)!=="dono"||
+     papelNoPerfil(manter)==="sem-acesso"||state.perfis.length<2)
+    return alert("Exclusão bloqueada: só a sua cópia pode sair, com o compartilhado acessível e outro perfil restante.");
+  const r=resumoPerfilDuplicado(copia);
+  const dig=prompt("Excluir DEFINITIVAMENTE a sua cópia “"+copia.nome+"” (código "+codigoPerfil(copia)+")?\n\n"+
+    r.transacoes+" lançamento(s), "+r.contas+" conta(s), "+r.cartoes+" cartão(ões), "+
+    r.categorias+" categoria(s), saldo "+fmt(r.saldo)+".\n"+
+    "O compartilhado (código "+codigoPerfil(manter)+") NÃO será tocado. "+
+    "A exclusão sincroniza como tombstone.\n\nDigite EXCLUIR para confirmar:");
+  if(dig!=="EXCLUIR"){alert("Nada foi excluído.");return;}
+  ["transacoes","orcamentos","metas","categorias","cartoes","contas"].forEach(c=>{
+    state[c]=(state[c]||[]).filter(e=>e.perfilId!==copia.id);});
+  state.perfis=state.perfis.filter(p=>p.id!==copia.id);
+  state.activeProfileId=manter.id;salvar();
+  resolverDuplicadoCtx={perfilId:manter.id,backupBaixado:true};
+  renderResolverDuplicado();render();
+  mostrarToast("Cópia excluída. Compartilhado mantido.");
 }
 function viewPerfis(){
   perfisAtualizarMembros();
-  const cards=state.perfis.map(p=>{
+  const cards=state.perfis.filter(p=>!p.arquivadoDuplicado).map(p=>{
     const papel=papelNoPerfil(p);
     const rotulo="Você: "+(papel==="dono"?"👑 Dono":papel==="editor"?"✏️ Editor":papel==="sem-acesso"?"🚫 Sem acesso":"👁️ Somente leitura");
     return `<div class="card" style="padding:6px 14px">
@@ -1060,6 +1186,7 @@ function viewPerfis(){
   return `<h1>Meus perfis</h1><p class="muted" style="margin-top:6px">Toque para entrar • cada perfil é separado${u?`<br>Conta conectada: <strong>${esc(u.email||"")}</strong>`:""}</p>
   ${conviteBannerHTML()}
   ${cards}
+  ${state.perfis.some(p=>p.arquivadoDuplicado)?`<h2>📦 Cópias arquivadas</h2>${state.perfis.filter(p=>p.arquivadoDuplicado).map(p=>`<div class="card"><strong>${esc(p.nome)}</strong> <span class="muted">código ${codigoPerfil(p)} • arquivada, nada apagado</span><div class="convite-acoes" style="margin-top:10px"><button class="btn sec" onclick="formResolverDuplicado('${p.id}')">🧭 Resolver / restaurar</button></div></div>`).join("")}`:""}
   <button class="btn" onclick="formPerfil()">+ Novo perfil</button>
   <button class="btn sec" onclick="formConvite()">✉️ Convidar pessoa por e-mail</button>
   <p class="muted" style="margin-top:12px">O convite vale por 7 dias e só funciona para o e-mail convidado. Editor lança e edita; leitor só consulta.</p>`;
@@ -2216,7 +2343,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v29-20261227";
+const APP_VERSAO="financas-v30-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -5170,7 +5297,8 @@ async function aceitarConviteEmail(){
     <p>Você entrou no perfil <strong>${esc(p?p.nome:"compartilhado")}</strong> como
     <strong>${papel==="leitor"?"leitor (só consulta)":"editor (lança e edita)"}</strong>.</p>
     <p class="muted">O perfil já foi baixado neste aparelho e sincroniza com as outras pessoas.</p>
-    <button class="btn" onclick="fecharModal()">Ver o perfil</button>`);
+    ${p&&perfisDuplicados(p).length?`<button class="btn" onclick="formResolverDuplicado('${p.id}')">🧭 Resolver duplicado agora</button>`:""}
+    <button class="btn sec" onclick="fecharModal()">Ver o perfil</button>`);
   }catch(e){
     alert("Não foi possível aceitar o convite: "+e.message);
   }
@@ -5317,6 +5445,7 @@ function renderPessoasPerfil(){
     <span><strong>${esc(local&&local.nome?local.nome:c.email)}</strong><br><span class="muted">${esc(c.email)}<br>pendente • ${c.papel==="leitor"?"leitor":"editor"}${
       c.expira_em?" • até "+new Date(c.expira_em).toLocaleDateString("pt-BR"):""}</span></span>
     <span class="convite-acoes">
+      ${c.papel==="leitor"?`<button class="btn" onclick="conviteTornarEditor('${c.id}')">✏️ Tornar editor e reenviar</button>`:""}
       <button class="btn sec" onclick="formConviteEditar('${c.id}')">✏️ Editar</button>
       <button class="btn sec" onclick="conviteCopiarLink('${c.token}')">Copiar link</button>
       <button class="btn sec" onclick="conviteReenviarExistente('${c.id}')">Reenviar</button>
@@ -5441,6 +5570,24 @@ async function salvarPessoaEdit(reenviar){
     pessoaEditCtx=null;mostrarToast("Pessoa atualizada no servidor.");
     return formPessoasPerfil(p.id);
   }catch(e){alert("Não foi possível salvar: "+e.message);}
+}
+
+async function conviteTornarEditor(conviteId){
+  const c=(conviteGestao.convites||[]).find(x=>x.id===conviteId);if(!c)return;
+  if(!confirm("Mudar o convite de "+c.email+" de leitor para EDITOR?\n\nEditor lança e edita no perfil compartilhado. O link continua o mesmo."))return;
+  try{
+    const rows=await conviteRequisicao("/rest/v1/perfil_convites?id=eq."+encodeURIComponent(conviteId),{
+      method:"PATCH",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=representation"}),
+      body:JSON.stringify({papel:"editor",atualizado_em:new Date().toISOString()})});
+    if(!Array.isArray(rows)||!rows.length)
+      throw new Error("o servidor não alterou nenhum convite (sem permissão ou convite já aceito/cancelado)");
+    c.papel="editor";
+    const p=syncPerfilPorId(conviteGestao.perfilId);
+    const local=p&&(p.membros||[]).find(m=>m.email&&String(m.email).toLowerCase()===String(c.email||"").toLowerCase());
+    if(local)local.papel="editor";
+    salvar();mostrarToast("Convite agora é de editor.");
+    conviteReenviarExistente(conviteId);
+  }catch(e){alert("Não foi possível mudar para editor: "+e.message);}
 }
 function conviteReenviarExistente(conviteId){
   const c=(conviteGestao.convites||[]).find(x=>x.id===conviteId);if(!c)return;
