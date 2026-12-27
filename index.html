@@ -137,6 +137,13 @@ html.fonte-muito-maior .tx-menu{width:min(340px,calc(100vw - 24px))}
 .checkline input{width:auto;margin:0}
 .eye{margin-left:auto;font-size:1.2rem;padding:6px}
 .aviso{background:#3d2b17;color:#ffd9a0;border-radius:14px;padding:12px 14px;margin-top:14px;font-size:.9rem}
+.convite-card{border:2px solid var(--accent2)}
+.convite-linha{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--card2);flex-wrap:wrap}
+.convite-linha:last-child{border-bottom:0}
+.convite-acoes{display:flex;gap:8px;flex-wrap:wrap}
+.convite-acoes .btn{width:auto;margin-top:0;padding:10px 14px;min-height:44px}
+.papel-selo{display:inline-block;padding:3px 9px;border-radius:999px;background:var(--card2);font-size:.78rem;font-weight:700;white-space:nowrap}
+.link-convite{word-break:break-all}
 .legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:10px;font-size:.85rem;color:var(--muted)}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px}
 .trio{display:flex;justify-content:space-between;gap:10px;margin-top:20px;text-align:center}
@@ -749,9 +756,12 @@ const $app=document.getElementById("app");
 function headerPerfil(){
   const p=perfilAtivo();if(!p)return "";
   const membros=p.membros.map(m=>m.nome).join(" + ");
+  const papel=papelNoPerfil(p);
+  const selo=p.compartilhado||papel==="leitor"||papel==="sem-acesso"
+    ?` <span class="papel-selo">${papel==="editor"?"✏️ Editor":papel==="dono"?"👑 Dono":"👁️ Somente leitura"}</span>`:"";
   return `<button class="profile-bar" onclick="ir('perfis')">
     <span class="avatar" style="background:${p.cor}">${esc(p.nome.charAt(0).toUpperCase())}</span>
-    <span><span class="nome">${esc(p.nome)}</span><br><span class="muted">${esc(membros)} • trocar perfil</span></span>
+    <span><span class="nome">${esc(p.nome)}${selo}</span><br><span class="muted">${esc(membros)} • trocar perfil</span></span>
     <span class="eye" onclick="event.stopPropagation();togglePrivado()" title="Modo privado">${state.privado?"🙈":"👁️"}</span>
     <span class="chev">▾</span></button>`;
 }
@@ -957,16 +967,25 @@ function trocarAbaTx(k){abaTx=k;render();}
 function trocarStatusTx(k){filtroStatus=k;render();}
 function semPerfil(){return `<h1>Finanças</h1><p class="muted" style="margin-top:10px">Crie seu primeiro perfil para começar.</p><button class="btn" onclick="formPerfil()">+ Novo perfil</button>`;}
 function viewPerfis(){
-  const cards=state.perfis.map(p=>`<button class="perfil-card ${p.id===state.activeProfileId?"ativo":""}" onclick="trocarPerfil('${p.id}')">
+  const cards=state.perfis.map(p=>{
+    const papel=papelNoPerfil(p);
+    const rotulo=papel==="dono"?"👑 Dono":papel==="editor"?"✏️ Editor":"👁️ Somente leitura";
+    return `<div class="card" style="padding:6px 14px">
+    <button class="perfil-card ${p.id===state.activeProfileId?"ativo":""}" style="width:100%" onclick="trocarPerfil('${p.id}')">
     <span class="avatar" style="background:${p.cor}">${esc(p.nome.charAt(0).toUpperCase())}</span>
-    <span><strong>${esc(p.nome)}</strong><br><span class="muted">${esc(p.membros.map(m=>m.nome).join(" + "))} • ${esc(p.tipo)}</span>
+    <span><strong>${esc(p.nome)}</strong> <span class="papel-selo">${rotulo}</span><br><span class="muted">${esc(p.membros.map(m=>m.nome).join(" + "))} • ${esc(p.tipo)}</span>
     ${p.id===state.activeProfileId?'<br><span style="color:var(--accent2);font-weight:700">● perfil ativo</span>':""}</span>
-    <span class="saldo-p">${fmt(saldoPerfil(p.id,mesAtual))}</span></button>`).join("");
+    <span class="saldo-p">${fmt(saldoPerfil(p.id,mesAtual))}</span></button>
+    <div class="convite-acoes" style="padding:0 0 10px">
+      <button class="btn sec" onclick="formPessoasPerfil('${p.id}')">👥 Pessoas e convites</button>
+      ${papel==="dono"&&!p.exemplo?`<button class="btn sec" onclick="formConvite('${p.id}')">✉️ Convidar por e-mail</button>`:""}
+    </div></div>`;}).join("");
   return `<h1>Meus perfis</h1><p class="muted" style="margin-top:6px">Toque para entrar • cada perfil é separado</p>
+  ${conviteBannerHTML()}
   ${cards}
   <button class="btn" onclick="formPerfil()">+ Novo perfil</button>
-  <button class="btn sec" onclick="formConvite()">Convidar pessoa para um perfil</button>
-  <p class="muted" style="margin-top:12px">Convite é apenas visual nesta etapa (sem backend). A sincronização entre pessoas entra com o Supabase.</p>`;
+  <button class="btn sec" onclick="formConvite()">✉️ Convidar pessoa por e-mail</button>
+  <p class="muted" style="margin-top:12px">O convite vale por 7 dias e só funciona para o e-mail convidado. Editor lança e edita; leitor só consulta.</p>`;
 }
 function viewContas(){
   const contas=doPerfil(state.contas).filter(c=>!c.arquivada&&contaTipoVisivel(c));
@@ -1393,15 +1412,48 @@ function executarExclusaoDados(){
    - push/pull via REST do Supabase (sem SDK/CDN, funciona no PWA);
    - conflito: vale o atualizado_em mais recente (LWW). */
 const COLECOES_SYNC={
-  perfis:{tabela:"perfis_financeiros",campos:{nome:"nome",tipo:"tipo",cor:"cor",modeloCategorias:"modelo_categorias"}},
+  perfis:{tabela:"perfis_financeiros",campos:{nome:"nome",tipo:"tipo",cor:"cor",modeloCategorias:"modelo_categorias",donoId:"dono_id"}},
   contas:{tabela:"contas",campos:{perfilId:"perfil_id",nome:"nome",tipo:"tipo",saldoInicial:"saldo_inicial",cor:"cor",principal:"principal",foraSoma:"fora_soma",arquivada:"arquivada"}},
   cartoes:{tabela:"cartoes",campos:{perfilId:"perfil_id",nome:"nome",bandeira:"bandeira",limite:"limite",diaFechamento:"dia_fechamento",diaVencimento:"dia_vencimento",contaPagamentoId:"conta_pagamento_id",arquivado:"arquivado"}},
   categorias:{tabela:"categorias",campos:{perfilId:"perfil_id",nome:"nome",tipo:"tipo",paiId:"pai_id",cor:"cor",icone:"icone",arquivada:"arquivada"}},
-  transacoes:{tabela:"transacoes",campos:{perfilId:"perfil_id",contaId:"conta_id",contaDestinoId:"conta_destino_id",cartaoId:"cartao_id",faturaCartaoId:"fatura_cartao_id",categoriaId:"categoria_id",tipo:"tipo",valor:"valor",data:"data",descricao:"descricao",pago:"pago",faturaPaga:"fatura_paga",faturaMes:"fatura_mes",tags:"tags",observacao:"observacao",serieId:"serie_id",compraId:"compra_id",rateio:"rateio",antecipadaDe:"antecipada_de",parcelaNum:"parcela_num",parcelaTotal:"parcela_total",anexoNome:"anexo_url",criadoPor:"criado_por_nome"}},
+  transacoes:{tabela:"transacoes",campos:{perfilId:"perfil_id",contaId:"conta_id",contaDestinoId:"conta_destino_id",cartaoId:"cartao_id",faturaCartaoId:"fatura_cartao_id",categoriaId:"categoria_id",tipo:"tipo",valor:"valor",data:"data",descricao:"descricao",pago:"pago",faturaPaga:"fatura_paga",faturaMes:"fatura_mes",tags:"tags",observacao:"observacao",serieId:"serie_id",compraId:"compra_id",rateio:"rateio",antecipadaDe:"antecipada_de",parcelaNum:"parcela_num",parcelaTotal:"parcela_total",anexoNome:"anexo_url",criadoPor:"criado_por_nome",criadoPorId:"criado_por"}},
   orcamentos:{tabela:"orcamentos",campos:{perfilId:"perfil_id",categoriaId:"categoria_id",subcategoriaId:"subcategoria_id",mes:"ano_mes",limite:"limite"}},
   metas:{tabela:"metas",campos:{perfilId:"perfil_id",nome:"nome",valorAlvo:"valor_alvo",prazo:"prazo",contaId:"conta_id",modo:"modo"}}
 };
 const ehUuid=s=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s||""));
+/* ---------- Papéis do perfil compartilhado (convite por e-mail) ---------- */
+function usuarioAtualSync(){const s=syncEstado();return s.usuario&&s.usuario.id?s.usuario:null;}
+function papelNoPerfil(p){
+  if(!p)return "leitor";
+  const u=usuarioAtualSync();
+  if(u){
+    const m=(p.membros||[]).find(x=>x.userId===u.id);
+    if(m&&["dono","editor","leitor"].includes(m.papel))return m.papel;
+    if(p.donoId&&p.donoId===u.id)return "dono";
+    if(p.compartilhado)return ["editor","leitor","sem-acesso"].includes(p.papelAtual)?p.papelAtual:"leitor";
+    if(p.donoId&&p.donoId!==u.id)return "leitor";
+  }
+  return "dono"; // perfil local/sem login: quem usa o aparelho é o dono
+}
+function podeEditarPerfil(pOuId){
+  const p=typeof pOuId==="string"?syncPerfilPorId(pOuId):pOuId;
+  return ["dono","editor"].includes(papelNoPerfil(p));
+}
+function ehDonoPerfil(pOuId){
+  const p=typeof pOuId==="string"?syncPerfilPorId(pOuId):pOuId;
+  return papelNoPerfil(p)==="dono";
+}
+function exigirEdicaoPerfil(perfilId){
+  if(podeEditarPerfil(perfilId||state.activeProfileId))return true;
+  alert("👁️ Você está como leitor neste perfil: pode consultar, mas não lançar nem editar. Peça ao dono para mudar seu papel para Editor.");
+  return false;
+}
+function nomeUsuarioAtual(){
+  const u=usuarioAtualSync(),p=perfilAtivo();
+  if(u&&p){const m=(p.membros||[]).find(x=>x.userId===u.id);if(m&&m.nome)return m.nome;}
+  if(u&&u.email)return u.email.split("@")[0];
+  return (p&&p.membros&&p.membros[0]&&p.membros[0].nome)||"Você";
+}
 function syncEstado(){
   if(!state.sync||typeof state.sync!=="object")state.sync={};
   const s=state.sync;
@@ -1516,8 +1568,9 @@ function syncPrepararPerfisReais(){
 }
 function syncEntidadeElegivel(colecao,e){
   if(!e||e.exemplo)return false;
-  if(colecao==="perfis")return syncPerfilReal(e);
+  if(colecao==="perfis")return syncPerfilReal(e)&&ehDonoPerfil(e);
   const pf=syncPerfilPorId(e.perfilId);
+  if(pf&&!podeEditarPerfil(pf))return false; // leitor não enfileira edição
   return !pf||syncPerfilReal(pf); // órfão entra e é nomeado, nunca some
 }
 function syncPurgarFilaExemplo(){
@@ -1616,14 +1669,16 @@ function syncParaRemoto(colecao,e){
     if(e[local]!==undefined)out[remoto]=e[local];
   });
   Object.keys(e).forEach(k=>{
-    if(k!=="id"&&k!=="atualizadoEm"&&k!=="exemplo"&&!(k in cfg.campos))extra[k]=e[k];
+    if(k!=="id"&&k!=="atualizadoEm"&&k!=="exemplo"&&k!=="papelAtual"&&
+       k!=="compartilhado"&&k!=="convitesPendentes"&&!(k in cfg.campos))extra[k]=e[k];
   });
+  if(colecao==="transacoes"&&out.criado_por&&!ehUuid(out.criado_por))out.criado_por=null;
   if(colecao==="categorias"&&out.pai_id&&
      !(state.categorias||[]).some(c=>c.id===out.pai_id&&c.perfilId===e.perfilId))out.pai_id=null;
   if(colecao!=="orcamentos")out.extra=extra;
   out.atualizado_em=e.atualizadoEm||new Date().toISOString();
   out.excluido_em=null;
-  if(colecao==="perfis")out.dono_id=syncEstado().usuario&&syncEstado().usuario.id;
+  if(colecao==="perfis")out.dono_id=e.donoId||(syncEstado().usuario&&syncEstado().usuario.id);
   return out;
 }
 function syncParaLocal(colecao,r){
@@ -1632,7 +1687,13 @@ function syncParaLocal(colecao,r){
     if(r[remoto]!==undefined)e[local]=r[remoto];
   });
   e.atualizadoEm=r.atualizado_em;
-  if(colecao==="perfis")delete e.exemplo; // perfil no servidor é real
+  if(colecao==="perfis"){
+    delete e.exemplo; // perfil no servidor é real
+    delete e.papelAtual;delete e.convitesPendentes;
+    const u=usuarioAtualSync();
+    e.compartilhado=!!(u&&e.donoId&&e.donoId!==u.id);
+    if(!e.compartilhado)delete e.compartilhado;
+  }
   return e;
 }
 function syncAdotarPerfilRemoto(r){
@@ -1904,7 +1965,11 @@ function syncMesclar(colecao,remotos){
     if(r.excluido_em){
       if(i>=0)lista.splice(i,1);
       syncEstado().excluidos.push({colecao,id:r.id,perfilId:r.perfil_id||r.id,excluidoEm:r.excluido_em});
-    }else if(i>=0)lista[i]=syncParaLocal(colecao,r);
+    }else if(i>=0){
+      const novoLocal=syncParaLocal(colecao,r);
+      if(colecao==="perfis"&&local.papelAtual)novoLocal.papelAtual=local.papelAtual;
+      lista[i]=novoLocal;
+    }
     else lista.push(syncParaLocal(colecao,r));
     aplicados++;
   });
@@ -1934,11 +1999,8 @@ async function syncRenovarSessao(forcar){
 }
 let syncPerfisOk=null;
 async function syncGarantirPerfisEMembro(){
-  // Quebra o círculo: 1) perfil existe no servidor (insert ignore, um por
-  // vez) 2) membro dono via RPC security definer (fallback insert direto)
-  // 3) só então updates/dados. Um perfil ruim não derruba os outros nem
-  // os dados do perfil bom (lote atômico era a causa do 403 persistente:
-  // 2 perfis locais, 1 no servidor, lote inteiro recusado).
+  // Perfil próprio: cria no servidor + membro dono. Perfil compartilhado:
+  // NUNCA vira dono — só confere o papel real (editor sobe, leitor não).
   const s=syncEstado(), ok=new Set(), falhas=[];
   syncPrepararPerfisReais();migrarIdsParaUuid();syncPurgarFilaExemplo();
   if(!s.usuario||!s.usuario.id)return {ok,falhas};
@@ -1954,13 +2016,30 @@ async function syncGarantirPerfisEMembro(){
     return r2.ok?null:{status:r2.status,detalhe:(await r2.text()).slice(0,140)};
   };
   for(const pf of perfis){
+    if(pf.compartilhado||(pf.donoId&&pf.donoId!==s.usuario.id)){
+      const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/perfil_membros?select=perfil_id,papel,nome_exibicao"+
+        "&perfil_id=eq."+encodeURIComponent(pf.id)+"&user_id=eq."+encodeURIComponent(s.usuario.id),
+        {headers:syncCabecalhos()});
+      if(!resp.ok){falhas.push({perfil:pf.nome||pf.id,etapa:"papel",status:resp.status,
+        detalhe:(await resp.text()).slice(0,140)});continue;}
+      const linhas=await resp.json();
+      if(!Array.isArray(linhas)||!linhas.length){
+        pf.papelAtual="sem-acesso";
+        falhas.push({perfil:pf.nome||pf.id,etapa:"acesso",status:403,
+          detalhe:"seu acesso a este perfil foi removido pelo dono"});
+        continue;
+      }
+      pf.papelAtual=linhas[0].papel;pf.compartilhado=pf.papelAtual!=="dono";
+      if(!pf.compartilhado)delete pf.compartilhado;
+      if(["dono","editor"].includes(pf.papelAtual))ok.add(pf.id);
+      continue;
+    }
+    if(!pf.donoId)pf.donoId=s.usuario.id;
     const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/perfis_financeiros",{
       method:"POST",
       headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=ignore-duplicates,return=minimal"}),
       body:JSON.stringify([syncParaRemoto("perfis",pf)])});
     const erroPerfil=resp.ok?null:{status:resp.status,detalhe:(await resp.text()).slice(0,140)};
-    // Perfil já existente pode recusar o insert e ainda assim ter membro:
-    // confirma o membro antes de declarar o perfil travado.
     const erroMembro=await tentarMembro(pf);
     if(erroMembro){
       const e=erroPerfil||erroMembro;
@@ -1968,7 +2047,7 @@ async function syncGarantirPerfisEMembro(){
         status:e.status,detalhe:e.detalhe});
       continue;
     }
-    ok.add(pf.id);
+    pf.papelAtual="dono";ok.add(pf.id);
   }
   syncPerfisOk=ok;
   return {ok,falhas};
@@ -1995,7 +2074,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v21-20261227";
+const APP_VERSAO="financas-v22-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -2176,7 +2255,9 @@ async function syncPull(){
       if(linhas.length<1000)break;
     }
   }
-  s.ultimoPull=maior;if(uidPull)s.ultimoPullPorConta[uidPull]=maior;syncSnapshot=syncFoto();salvar();render();
+  s.ultimoPull=maior;if(uidPull)s.ultimoPullPorConta[uidPull]=maior;
+  try{await conviteAtualizarMembros();}catch(e){console.warn("Membros:",e.message);}
+  syncSnapshot=syncFoto();salvar();render();
   return {aplicados};
 }
 let syncEmAndamento=null;
@@ -2229,7 +2310,9 @@ function syncAgora(){
 }
 function syncEntrarGoogle(){
   if(!SYNC_ATIVO)return;
-  const volta=location.origin+location.pathname+"?retorno=google";
+  const token=syncEstado().convitePendente&&syncEstado().convitePendente.token;
+  const volta=location.origin+location.pathname+"?retorno=google"+
+    (token?"&convite="+encodeURIComponent(token):"");
   location.href=SYNC_CONFIG.url+"/auth/v1/authorize?provider=google&redirect_to="+
     encodeURIComponent(volta);
 }
@@ -2442,7 +2525,7 @@ function viewEntrada(){
       <button class="btn" onclick="simEntrada('dentro')">Simular reconectar</button>
     </div>`;
   }
-  return `${headerPerfil()}<h2>👤 Conta e sincronização</h2>${selo}${corpo}
+  return `${headerPerfil()}<h2>👤 Conta e sincronização</h2>${selo}${conviteBannerHTML()}${corpo}
   <div class="card"><strong>Como funciona, sem complicação</strong>
   <div class="conta-passos">
     <div class="conta-passo"><span class="n">1</span><p><strong>Entre do seu jeito.</strong> Google ou código enviado ao seu e-mail — sem criar mais uma senha.</p></div>
@@ -2536,8 +2619,8 @@ function viewConfig(){
   <div class="card"><strong>Painéis da tela Resumo</strong>${PAINEIS.map(([k,l])=>linha("paineis",k,l)).join("")}</div>
   <button class="btn" onclick="ir('resumo')">Ver o Resumo</button>`;
 }
-function toggleConfig(grupo,k,ligado){const cfg=configPerfil();cfg[grupo][k]=!!ligado;salvar();render();}
-function aplicarNivel(nivel){const p=perfilAtivo();p.config=configPadrao(nivel);salvar();render();}
+function toggleConfig(grupo,k,ligado){if(!exigirEdicaoPerfil())return render();const cfg=configPerfil();cfg[grupo][k]=!!ligado;salvar();render();}
+function aplicarNivel(nivel){if(!exigirEdicaoPerfil())return;const p=perfilAtivo();p.config=configPadrao(nivel);salvar();render();}
 
 
 /* ---------- Orçamentos mensais e Metas (vinculados a contas) ---------- */
@@ -2629,7 +2712,7 @@ function atualizaSubsOrc(){
   const pai=document.getElementById("f-orc-cat"),sub=document.getElementById("f-orc-sub");
   if(pai&&sub)sub.innerHTML=opcoesSub(pai.value,null);
 }
-function formOrcamento(id){
+function formOrcamento(id){if(!exigirEdicaoPerfil())return;
   const p=perfilAtivo();if(!p)return;
   const o=id?(state.orcamentos||[]).find(x=>x.id===id):null;
   const pais=catsPai("despesa");
@@ -2645,7 +2728,7 @@ function formOrcamento(id){
   ${o?`<button class="btn danger" onclick="excluirOrcamento('${o.id}')">Excluir orçamento</button>`:""}
   <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
 }
-function salvarOrcamento(id){
+function salvarOrcamento(id){if(!exigirEdicaoPerfil())return;
   const p=perfilAtivo();if(!p)return;
   const dados={perfilId:p.id,categoriaId:val("f-orc-cat"),subcategoriaId:val("f-orc-sub")||null,
     mes:val("f-orc-mes")||mesAtual,limite:num("f-orc-limite")};
@@ -2658,7 +2741,7 @@ function salvarOrcamento(id){
   mesAtual=dados.mes;
   salvar();fecharModal();ir("orcamentos");
 }
-function excluirOrcamento(id){
+function excluirOrcamento(id){if(!exigirEdicaoPerfil())return;
   if(!confirm("Excluir este orçamento? Os lançamentos não são afetados."))return;
   state.orcamentos=(state.orcamentos||[]).filter(o=>o.id!==id);
   salvar();fecharModal();render();
@@ -2718,7 +2801,7 @@ function viewMetas(){
     :'<div class="card"><p class="muted">Nenhuma meta neste perfil ainda.</p></div>'}
   <button class="btn" onclick="formMeta()">+ Nova meta</button>`;
 }
-function formMeta(id){
+function formMeta(id){if(!exigirEdicaoPerfil())return;
   const p=perfilAtivo();if(!p)return;
   const m=id?(state.metas||[]).find(x=>x.id===id):null;
   const contas=doPerfil(state.contas).filter(c=>!c.arquivada);
@@ -2738,7 +2821,7 @@ function formMeta(id){
   ${m?`<button class="btn danger" onclick="excluirMeta('${m.id}')">Excluir meta</button>`:""}
   <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
 }
-function salvarMeta(id){
+function salvarMeta(id){if(!exigirEdicaoPerfil())return;
   const p=perfilAtivo();if(!p)return;
   const dados={perfilId:p.id,nome:val("f-meta-nome").trim(),valorAlvo:num("f-meta-alvo"),
     prazo:val("f-meta-prazo")||null,contaId:val("f-meta-conta"),modo:val("f-meta-modo")||"saldo"};
@@ -2749,12 +2832,12 @@ function salvarMeta(id){
   else state.metas.push(Object.assign({id:uid(),aportes:[]},dados));
   salvar();fecharModal();ir("metas");
 }
-function excluirMeta(id){
+function excluirMeta(id){if(!exigirEdicaoPerfil())return;
   if(!confirm("Excluir esta meta? A conta e os lançamentos não são afetados."))return;
   state.metas=(state.metas||[]).filter(m=>m.id!==id);
   salvar();fecharModal();render();
 }
-function formAporteMeta(id){
+function formAporteMeta(id){if(!exigirEdicaoPerfil())return;
   const m=(state.metas||[]).find(x=>x.id===id);if(!m)return;
   const g=progressoMeta(m);
   abrirModal(`<h2>Registrar aporte</h2>
@@ -2766,7 +2849,7 @@ function formAporteMeta(id){
   <button class="btn" onclick="salvarAporteMeta('${id}')">Registrar</button>
   <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
 }
-function salvarAporteMeta(id){
+function salvarAporteMeta(id){if(!exigirEdicaoPerfil())return;
   const m=(state.metas||[]).find(x=>x.id===id);if(!m)return;
   const valor=num("f-aporte-valor");
   if(!(valor>0))return alert("Informe um valor maior que zero.");
@@ -3012,7 +3095,7 @@ function render(manterFoco){
   $app.innerHTML=(views[view]||viewResumo)();
   const semNav=view==="onboarding";
   document.getElementById("bottomnav").style.display=semNav?"none":"";
-  document.getElementById("fab").style.display=semNav?"none":"";
+  document.getElementById("fab").style.display=(semNav||!podeEditarPerfil(perfilAtivo()))?"none":"";
   let nav=[["resumo","Resumo"],["contas","Contas"],["transacoes","Transações"],["cartoes","Cartões"],["mais","Mais"]];
   nav=nav.filter(([k])=>k==="resumo"||k==="mais"||(k==="contas"&&contasVisiveis())||(k==="transacoes"&&(modOn("despesas")||modOn("receitas")||contasVisiveis()))||(k==="cartoes"&&modOn("cartoes")));
   const navAtivo=["mais","categorias","graficos","relatorios","orcamentos","metas","config","planos","importar","importar-cadastros","privacidade","perfis","entrada"].includes(view)?"mais":view;
@@ -4379,12 +4462,12 @@ function historicoFaturas(id){
     <span class="nums"><span style="font-weight:700">${fmt(f.total)}</span></span></button>`).join("")}
   <button class="btn sec" onclick="menuCartao('${id}')">Voltar</button>`);
 }
-function arquivarCartao(id){
+function arquivarCartao(id){if(!exigirEdicaoPerfil())return;
   const cartao=state.cartoes.find(c=>c.id===id);if(!cartao)return;
   if(!confirm("Arquivar o cartão "+cartao.nome+"? Ele sai da lista, os lançamentos ficam."))return;
   cartao.arquivada=true;salvar();fecharModal();render();
 }
-function excluirCartao(id){
+function excluirCartao(id){if(!exigirEdicaoPerfil())return;
   const cartao=state.cartoes.find(c=>c.id===id);if(!cartao)return;
   if(!confirm("Excluir o cartão "+cartao.nome+"? Os lançamentos dele ficam mantidos, sem cartão associado."))return;
   state.transacoes.forEach(t=>{if(t.cartaoId===id)t.cartaoId=null;});
@@ -4626,22 +4709,332 @@ function salvarPerfil(){
   state.categorias=state.categorias.concat(categoriasModelo(p.id,modeloCat));
   state.activeProfileId=p.id;salvar();fecharModal();ir("resumo");
 }
-function formConvite(){
-  abrirModal(`<h2>Convidar pessoa</h2>${usoPlano().cotaPessoas!==null&&usoPlano().pessoas>=usoPlano().cotaPessoas?`<div class="aviso">⚠️ Você já usa ${usoPlano().pessoas} de ${usoPlano().cotaPessoas} pessoa(s) do plano ${esc(planoAtual().nome)}. Convidar uma pessoa nova passa da cota — nada é bloqueado, mas vale avaliar o upgrade em Mais → Planos.</div>`:""}
-  <label>Perfil<select id="f-perfil">${state.perfis.map(p=>`<option value="${p.id}">${esc(p.nome)}</option>`).join("")}</select></label>
-  <label>Nome da pessoa<input id="f-nome" placeholder="Ex.: Pessoa 2"></label>
-  <label>Papel<select id="f-papel"><option value="editor">Editor (lança e edita)</option><option value="leitor">Leitor (só vê)</option></select></label>
-  <p class="muted">Nesta etapa o convite apenas registra o nome no perfil (para "quem lançou") e não ocupa vaga de plano. O convite real por e-mail/link, com login próprio, é que contará como pessoa.</p>
-  <button class="btn" onclick="salvarConvite()">Adicionar ao perfil</button>
+/* ---------- Convite familiar por e-mail (v22) ----------
+   O dono convida pelo e-mail; o link vale 7 dias e o servidor
+   (public.aceitar_convite) só aceita se o login for desse e-mail.
+   O app não envia e-mail sozinho (sem SMTP): o link vai pelo
+   e-mail/WhatsApp de quem convida, com botões prontos. */
+let conviteGestao=null;
+function conviteLink(token){
+  return location.origin+location.pathname+"?convite="+encodeURIComponent(token);
+}
+function conviteCapturarLink(){
+  try{
+    const q=new URLSearchParams(location.search);
+    const token=q.get("convite");
+    if(token&&ehUuid(token)){
+      const s=syncEstado();
+      s.convitePendente={token,recebidoEm:new Date().toISOString()};
+      state.onboardingPendente=false;
+      q.delete("convite");
+      const resto=q.toString();
+      history.replaceState(null,"",location.pathname+(resto?"?"+resto:"")+location.hash);
+      salvar();
+    }
+  }catch(e){}
+}
+function conviteBannerHTML(){
+  const s=syncEstado();
+  if(!s.convitePendente)return "";
+  const u=usuarioAtualSync();
+  return `<div class="card convite-card"><strong>✉️ Você recebeu um convite</strong>
+  <p class="muted" style="margin-top:8px">${u
+    ?"Conta conectada: <strong>"+esc(u.email||"")+"</strong>. O convite só é aceito se foi feito para este e-mail."
+    :"Entre com Google ou com o código enviado ao <strong>e-mail que recebeu o convite</strong> e depois toque em aceitar."}</p>
+  ${s.trocaContaPendente?`<p class="muted">⏸️ Antes, resolva a troca de conta neste aparelho, para não misturar dados.</p>`:""}
+  ${u?`<button class="btn" onclick="aceitarConviteEmail()">Aceitar convite e baixar o perfil</button>`:""}
+  <button class="btn sec" onclick="conviteAgoraNao()">Agora não</button></div>`;
+}
+function conviteAgoraNao(){
+  delete syncEstado().convitePendente;salvar();render();
+}
+async function conviteRequisicao(caminho,opcoes){
+  await syncRenovarSessao(false);
+  const resp=await fetch(SYNC_CONFIG.url+caminho,Object.assign(
+    {headers:syncCabecalhos()},opcoes||{}));
+  const texto=await resp.text();
+  let corpo=null;try{corpo=texto?JSON.parse(texto):null;}catch(e){}
+  if(!resp.ok){
+    const msg=(corpo&&(corpo.message||corpo.hint||corpo.details))||texto||("HTTP "+resp.status);
+    const erro=new Error(msg);erro.status=resp.status;throw erro;
+  }
+  return corpo;
+}
+async function conviteAtualizarMembros(){
+  const u=usuarioAtualSync();
+  if(!SYNC_ATIVO||!u)return [];
+  const linhas=await conviteRequisicao(
+    "/rest/v1/perfil_membros?select=perfil_id,user_id,papel,nome_exibicao");
+  let nomes={};
+  try{
+    const perfis=await conviteRequisicao("/rest/v1/profiles?select=id,nome");
+    (perfis||[]).forEach(x=>{if(x.nome)nomes[x.id]=x.nome;});
+  }catch(e){}
+  const porPerfil={};
+  (linhas||[]).forEach(m=>{(porPerfil[m.perfil_id]=porPerfil[m.perfil_id]||[]).push(m);});
+  (state.perfis||[]).forEach(p=>{
+    const rows=porPerfil[p.id];
+    if(rows&&rows.length){
+      const reais=rows.map(m=>({
+        nome:m.nome_exibicao||nomes[m.user_id]||
+          (m.user_id===u.id?(u.email||"Você").split("@")[0]:"Pessoa convidada"),
+        papel:m.papel,userId:m.user_id,
+        email:m.user_id===u.id?u.email:undefined,conviteAceito:true}));
+      const locais=(p.membros||[]).filter(m=>!m.userId&&
+        !reais.some(r=>r.nome.toLowerCase()===String(m.nome||"").toLowerCase()));
+      p.membros=reais.concat(locais);
+      const meu=rows.find(m=>m.user_id===u.id);
+      if(meu){
+        p.papelAtual=meu.papel;
+        if(meu.papel==="dono"){p.donoId=u.id;delete p.compartilhado;}
+        else p.compartilhado=true;
+      }else if(p.compartilhado)p.papelAtual="sem-acesso";
+    }else if(p.compartilhado){
+      p.papelAtual="sem-acesso";
+    }
+  });
+  return linhas||[];
+}
+function conviteSemDadosReais(){
+  return !(state.perfis||[]).some(p=>syncPerfilReal(p)&&!p.exemplo) &&
+    !["contas","cartoes","transacoes"].some(c=>
+      (state[c]||[]).some(e=>!e.exemplo&&syncPerfilReal(syncPerfilPorId(e.perfilId))));
+}
+async function aceitarConviteEmail(){
+  const s=syncEstado(),u=usuarioAtualSync();
+  if(!s.convitePendente)return;
+  if(!u)return alert("Entre primeiro com o e-mail que recebeu o convite.");
+  if(s.trocaContaPendente)
+    return alert("Resolva a troca de conta neste aparelho antes de aceitar, para não misturar dados.");
+  if(!s.contaDonaLocal||s.migracaoConfirmadaPara!==u.id){
+    if(conviteSemDadosReais()){
+      s.contaDonaLocal={id:u.id,email:u.email||""};
+      s.migracaoConfirmadaPara=u.id;s.migracaoConfirmada=true;s.migracaoPendente=false;
+      s.fila.forEach(f=>{if(!f.contaId)f.contaId=u.id;});
+    }else{
+      view="entrada";render();
+      return alert("Confirme a migração dos dados deste aparelho para a sua conta antes de aceitar o convite.");
+    }
+  }
+  try{
+    const perfilId=await conviteRequisicao("/rest/v1/rpc/aceitar_convite",{
+      method:"POST",body:JSON.stringify({p_token:s.convitePendente.token})});
+    delete s.convitePendente;
+    // Baixa completa: o cursor incremental pularia dados antigos do perfil.
+    s.ultimoPull=null;s.ultimoPullPorConta[u.id]=null;
+    salvar();
+    await syncPull();
+    await conviteAtualizarMembros();
+    const p=syncPerfilPorId(perfilId);
+    if(state.temExemplos){
+      // Convidado novo: exemplos do primeiro uso saem para não confundir
+      // com o perfil real que acabou de baixar.
+      Object.keys(COLECOES_SYNC).forEach(c=>{
+        state[c]=(state[c]||[]).filter(e=>!e.exemplo);
+      });
+      state.temExemplos=false;
+    }
+    if(p){p.compartilhado=papelNoPerfil(p)!=="dono";if(!p.compartilhado)delete p.compartilhado;
+      state.activeProfileId=p.id;}
+    state.onboardingPendente=false;
+    syncSnapshot=syncFoto();salvar();view="resumo";render();
+    const papel=p?papelNoPerfil(p):"editor";
+    abrirModal(`<h2>✅ Convite aceito</h2>
+    <p>Você entrou no perfil <strong>${esc(p?p.nome:"compartilhado")}</strong> como
+    <strong>${papel==="leitor"?"leitor (só consulta)":"editor (lança e edita)"}</strong>.</p>
+    <p class="muted">O perfil já foi baixado neste aparelho e sincroniza com as outras pessoas.</p>
+    <button class="btn" onclick="fecharModal()">Ver o perfil</button>`);
+  }catch(e){
+    alert("Não foi possível aceitar o convite: "+e.message);
+  }
+}
+function formConvite(perfilId){
+  const u=usuarioAtualSync();
+  const proprios=(state.perfis||[]).filter(p=>syncPerfilReal(p)&&ehUuid(p.id)&&ehDonoPerfil(p));
+  if(!u||!proprios.length){
+    abrirModal(`<h2>✉️ Convidar por e-mail</h2>
+    <p class="muted">Para convidar, entre na sua conta e sincronize o perfil primeiro.
+    Assim o convite fica ligado ao perfil certo no servidor.</p>
+    <button class="btn" onclick="fecharModal();ir('entrada')">Ir para Conta e sincronização</button>
+    <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
+    return;
+  }
+  const uso=usoPlano();
+  abrirModal(`<h2>✉️ Convidar por e-mail</h2>
+  ${uso.cotaPessoas!==null&&uso.pessoas>=uso.cotaPessoas
+    ?`<div class="aviso">⚠️ Você já usa ${uso.pessoas} de ${uso.cotaPessoas} pessoa(s) do plano ${esc(planoAtual().nome)}. Nada é bloqueado, mas vale avaliar o upgrade em Mais → Planos.</div>`:""}
+  <label>Perfil<select id="f-perfil">${proprios.map(p=>
+    `<option value="${p.id}" ${p.id===perfilId?"selected":""}>${esc(p.nome)}</option>`).join("")}</select></label>
+  <label>Nome da pessoa (opcional)<input id="f-nome" placeholder="Ex.: Leonice" autocomplete="name"></label>
+  <label>E-mail da pessoa<input id="f-email" type="email" inputmode="email" autocomplete="email" placeholder="pessoa@exemplo.com"></label>
+  <label>Papel<select id="f-papel">
+    <option value="editor">Editor — lança e edita</option>
+    <option value="leitor">Leitor — só consulta</option></select></label>
+  <p class="muted">Geramos um link válido por <strong>7 dias</strong>, só para esse e-mail.
+  Você envia pelo seu e-mail ou WhatsApp — o app não manda e-mail sozinho.</p>
+  <button class="btn" onclick="salvarConvite()">Gerar convite</button>
   <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
 }
-function salvarConvite(){
-  const p=state.perfis.find(x=>x.id===val("f-perfil"));const nome=val("f-nome").trim();
-  if(!p||!nome)return alert("Informe o nome da pessoa.");
-  // Nome local não ocupa assento: só convite aceito com login conta na cota.
-  p.membros.push({nome,papel:val("f-papel")});salvar();fecharModal();render();
+async function salvarConvite(){
+  const u=usuarioAtualSync();
+  const p=syncPerfilPorId(val("f-perfil"));
+  const nome=val("f-nome").trim();
+  const email=val("f-email").trim().toLowerCase();
+  const papel=val("f-papel");
+  if(!p||!ehDonoPerfil(p))return alert("Escolha um perfil seu para convidar.");
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return alert("Informe um e-mail válido.");
+  if(u&&email===String(u.email||"").toLowerCase())
+    return alert("Esse é o seu próprio e-mail. Convide outra pessoa.");
+  try{
+    const existentes=await conviteRequisicao("/rest/v1/perfil_convites?select=*"+
+      "&perfil_id=eq."+encodeURIComponent(p.id)+"&status=eq.pendente"+
+      "&email=eq."+encodeURIComponent(email));
+    if(Array.isArray(existentes)&&existentes.length)
+      return mostrarConviteGerado(p,existentes[0],nome,true);
+    const criado=await conviteRequisicao("/rest/v1/perfil_convites",{
+      method:"POST",
+      headers:Object.assign(syncCabecalhos(),{"Prefer":"return=representation"}),
+      body:JSON.stringify([{perfil_id:p.id,email,papel,criado_por:u.id}])});
+    const convite=Array.isArray(criado)?criado[0]:criado;
+    if(!convite||!convite.token)throw new Error("o servidor não devolveu o link do convite");
+    if(nome&&!(p.membros||[]).some(m=>String(m.nome||"").toLowerCase()===nome.toLowerCase())){
+      p.membros.push({nome,papel,email,convitePendente:true});
+      salvar();
+    }
+    mostrarConviteGerado(p,convite,nome,false);
+  }catch(e){
+    alert("Não foi possível gerar o convite: "+e.message+
+      "\n\nConfira se o perfil já sincronizou (Conta e sincronização → Sincronizar agora).");
+  }
 }
-function formConta(id){
+function mostrarConviteGerado(p,convite,nome,jaExistia){
+  const link=conviteLink(convite.token);
+  const validade=convite.expira_em
+    ?new Date(convite.expira_em).toLocaleDateString("pt-BR"):"7 dias";
+  const texto="Olá"+(nome?" "+nome:"")+"! Convite para o perfil "+p.nome+
+    " no Finanças Casa e Negócio ("+(convite.papel==="leitor"?"leitor":"editor")+"): "+link+
+    " Entre com o e-mail "+convite.email+" e toque em Aceitar convite.";
+  abrirModal(`<h2>✅ Convite ${jaExistia?"já existia":"gerado"}</h2>
+  <p><strong>${esc(convite.email)}</strong> • ${convite.papel==="leitor"?"Leitor":"Editor"}
+  • perfil <strong>${esc(p.nome)}</strong><br>
+  <span class="muted">Válido até ${esc(validade)}. Só esse e-mail consegue aceitar.</span></p>
+  <label>Link do convite<input id="convite-link" class="link-convite" readonly value="${esc(link)}"></label>
+  <button class="btn" onclick="conviteCopiarLink()">📋 Copiar link</button>
+  <a class="btn sec" style="display:block;text-align:center;text-decoration:none"
+     href="mailto:${encodeURIComponent(convite.email)}?subject=${encodeURIComponent("Convite — Finanças Casa e Negócio")}&body=${encodeURIComponent(texto)}">✉️ Enviar pelo meu e-mail</a>
+  <a class="btn sec" style="display:block;text-align:center;text-decoration:none" target="_blank" rel="noopener"
+     href="https://wa.me/?text=${encodeURIComponent(texto)}">💬 Enviar pelo WhatsApp</a>
+  <button class="btn sec" onclick="formPessoasPerfil('${p.id}')">Ver pessoas e convites</button>
+  <button class="btn sec" onclick="fecharModal()">Fechar</button>`);
+}
+async function conviteCopiarLink(token){
+  const link=token?conviteLink(token):(document.getElementById("convite-link")||{}).value;
+  if(!link)return;
+  try{await navigator.clipboard.writeText(link);mostrarToast("📋 Link do convite copiado.");}
+  catch(e){
+    const campo=document.getElementById("convite-link");
+    if(campo){campo.focus();campo.select();}
+    alert("Copie o link selecionado:\n"+link);
+  }
+}
+async function formPessoasPerfil(perfilId){
+  const p=syncPerfilPorId(perfilId);if(!p)return;
+  abrirModal(`<h2>👥 Pessoas e convites</h2><p class="muted">Carregando…</p>`);
+  let convites=[];
+  try{
+    await conviteAtualizarMembros();salvar();
+    if(ehDonoPerfil(p)&&usuarioAtualSync())
+      convites=await conviteRequisicao("/rest/v1/perfil_convites?select=*"+
+        "&perfil_id=eq."+encodeURIComponent(p.id)+"&status=eq.pendente&order=criado_em.desc")||[];
+  }catch(e){
+    conviteGestao={perfilId,convites:[],erro:e.message};
+    return renderPessoasPerfil();
+  }
+  conviteGestao={perfilId,convites,erro:null};
+  renderPessoasPerfil();
+}
+function renderPessoasPerfil(){
+  if(!conviteGestao)return;
+  const p=syncPerfilPorId(conviteGestao.perfilId);if(!p)return fecharModal();
+  const u=usuarioAtualSync(),souDono=ehDonoPerfil(p);
+  const rotulo={dono:"👑 Dono",editor:"✏️ Editor",leitor:"👁️ Leitor"};
+  const membros=(p.membros||[]).map(m=>{
+    const eu=u&&m.userId===u.id;
+    return `<div class="convite-linha"><span><strong>${esc(m.nome||"Pessoa")}</strong>${eu?" (você)":""}
+      ${m.email?`<br><span class="muted">${esc(m.email)}</span>`:""}
+      ${!m.userId?`<br><span class="muted">${m.convitePendente?"convite pendente":"nome local — sem acesso próprio"}</span>`:""}</span>
+    <span class="convite-acoes"><span class="papel-selo">${rotulo[m.papel]||esc(m.papel)}</span>
+    ${souDono&&m.userId&&m.papel!=="dono"?`
+      <button class="btn sec" onclick="membroAlterarPapel('${p.id}','${m.userId}','${m.papel==="editor"?"leitor":"editor"}')">${m.papel==="editor"?"Tornar leitor":"Tornar editor"}</button>
+      <button class="btn danger" onclick="membroRemover('${p.id}','${m.userId}','${esc(m.nome||"pessoa")}')">Remover</button>`:""}
+    </span></div>`;}).join("");
+  const convites=(conviteGestao.convites||[]).map(c=>`<div class="convite-linha">
+    <span><strong>${esc(c.email)}</strong><br><span class="muted">pendente • ${c.papel==="leitor"?"leitor":"editor"}${
+      c.expira_em?" • até "+new Date(c.expira_em).toLocaleDateString("pt-BR"):""}</span></span>
+    <span class="convite-acoes">
+      <button class="btn sec" onclick="conviteCopiarLink('${c.token}')">Copiar link</button>
+      <button class="btn danger" onclick="conviteCancelar('${c.id}')">Cancelar</button>
+    </span></div>`).join("");
+  abrirModal(`<h2>👥 Pessoas e convites</h2>
+  <p class="muted">Perfil <strong>${esc(p.nome)}</strong> • você é ${rotulo[papelNoPerfil(p)]||"leitor"}</p>
+  ${conviteGestao.erro?`<div class="aviso">⚠️ Não foi possível conferir no servidor: ${esc(conviteGestao.erro)}</div>`:""}
+  <h3 style="margin-top:14px">Quem tem acesso</h3>${membros||'<p class="muted">Ninguém ainda.</p>'}
+  ${souDono?`<h3 style="margin-top:14px">Convites pendentes</h3>${convites||'<p class="muted">Nenhum convite pendente.</p>'}
+  <button class="btn" onclick="formConvite('${p.id}')">✉️ Convidar por e-mail</button>`:""}
+  ${p.compartilhado&&u?`<button class="btn danger" onclick="sairPerfilCompartilhado('${p.id}')">Sair deste perfil compartilhado</button>`:""}
+  <button class="btn sec" onclick="fecharModal();render()">Fechar</button>`);
+}
+async function conviteCancelar(id){
+  if(!confirm("Cancelar este convite? O link deixa de funcionar."))return;
+  try{
+    await conviteRequisicao("/rest/v1/perfil_convites?id=eq."+encodeURIComponent(id),{
+      method:"PATCH",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=minimal"}),
+      body:JSON.stringify({status:"recusado",atualizado_em:new Date().toISOString()})});
+    mostrarToast("Convite cancelado.");
+    formPessoasPerfil(conviteGestao.perfilId);
+  }catch(e){alert("Não foi possível cancelar: "+e.message);}
+}
+async function membroAlterarPapel(perfilId,userId,papel){
+  try{
+    await conviteRequisicao("/rest/v1/perfil_membros?perfil_id=eq."+
+      encodeURIComponent(perfilId)+"&user_id=eq."+encodeURIComponent(userId),{
+      method:"PATCH",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=minimal"}),
+      body:JSON.stringify({papel,atualizado_em:new Date().toISOString()})});
+    mostrarToast(papel==="leitor"?"Pessoa agora é leitora.":"Pessoa agora é editora.");
+    formPessoasPerfil(perfilId);
+  }catch(e){alert("Não foi possível mudar o papel: "+e.message);}
+}
+async function membroRemover(perfilId,userId,nome){
+  if(!confirm("Remover "+nome+" deste perfil? A pessoa perde o acesso ao sincronizar."))return;
+  try{
+    await conviteRequisicao("/rest/v1/perfil_membros?perfil_id=eq."+
+      encodeURIComponent(perfilId)+"&user_id=eq."+encodeURIComponent(userId),
+      {method:"DELETE",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=minimal"})});
+    mostrarToast("Acesso removido.");
+    formPessoasPerfil(perfilId);
+  }catch(e){alert("Não foi possível remover: "+e.message);}
+}
+async function sairPerfilCompartilhado(perfilId){
+  const p=syncPerfilPorId(perfilId);if(!p)return;
+  if(!confirm("Sair do perfil "+p.nome+"? Ele some deste aparelho e você perde o acesso. Nada é apagado para as outras pessoas."))return;
+  try{
+    await conviteRequisicao("/rest/v1/perfil_membros?perfil_id=eq."+
+      encodeURIComponent(perfilId)+"&user_id=eq."+encodeURIComponent(usuarioAtualSync().id),
+      {method:"DELETE",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=minimal"})});
+    Object.keys(COLECOES_SYNC).forEach(c=>{
+      if(c==="perfis")state.perfis=state.perfis.filter(x=>x.id!==perfilId);
+      else state[c]=(state[c]||[]).filter(x=>x.perfilId!==perfilId);
+    });
+    const s=syncEstado();
+    s.fila=s.fila.filter(f=>f.perfilId!==perfilId&&f.id!==perfilId);
+    if(state.activeProfileId===perfilId)
+      state.activeProfileId=state.perfis[0]?state.perfis[0].id:null;
+    syncSnapshot=syncFoto();salvar();fecharModal();view="perfis";render();
+    mostrarToast("Você saiu do perfil compartilhado.");
+  }catch(e){alert("Não foi possível sair: "+e.message);}
+}
+
+function formConta(id){if(!exigirEdicaoPerfil())return;
   const c=id?state.contas.find(x=>x.id===id):{nome:"",tipo:"corrente",saldoInicial:0,principal:false,foraSoma:false};
   abrirModal(`<h2>${id?"Editar conta":"Nova conta"}</h2>
   <label>Nome<input id="f-nome" value="${esc(c.nome)}"></label>
@@ -4653,7 +5046,7 @@ function formConta(id){
   ${id?`<button class="btn danger" onclick="arquivarConta('${id}')">Arquivar conta</button>`:""}
   <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
 }
-function salvarConta(id){
+function salvarConta(id){if(!exigirEdicaoPerfil())return;
   const dados={nome:val("f-nome").trim(),tipo:val("f-tipo"),saldoInicial:num("f-saldo"),principal:marcado("f-principal"),foraSoma:marcado("f-fora")};
   if(!dados.nome)return alert("Dê um nome à conta.");
   if(dados.principal)doPerfil(state.contas).forEach(c=>c.principal=false);
@@ -4661,8 +5054,8 @@ function salvarConta(id){
   else state.contas.push(Object.assign({id:uid(),perfilId:state.activeProfileId,arquivada:false},dados));
   salvar();fecharModal();render();
 }
-function arquivarConta(id){state.contas.find(c=>c.id===id).arquivada=true;salvar();fecharModal();render();}
-function formCartao(id){
+function arquivarConta(id){if(!exigirEdicaoPerfil())return;state.contas.find(c=>c.id===id).arquivada=true;salvar();fecharModal();render();}
+function formCartao(id){if(!exigirEdicaoPerfil())return;
   const c=id?state.cartoes.find(x=>x.id===id):{nome:"",bandeira:"Mastercard",limite:0,diaFechamento:22,diaVencimento:28,contaPagamentoId:""};
   const contas=doPerfil(state.contas).filter(x=>!x.arquivada);
   abrirModal(`<h2>${id?"Editar cartão":"Novo cartão"}</h2>
@@ -4675,7 +5068,7 @@ function formCartao(id){
   <button class="btn" onclick="salvarCartao('${id||""}')">Salvar</button>
   <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
 }
-function salvarCartao(id){
+function salvarCartao(id){if(!exigirEdicaoPerfil())return;
   const dados={nome:val("f-nome").trim(),bandeira:val("f-bandeira").trim(),limite:num("f-limite"),diaFechamento:Math.min(31,Math.max(1,parseInt(val("f-fech"))||1)),diaVencimento:Math.min(31,Math.max(1,parseInt(val("f-venc"))||1)),contaPagamentoId:val("f-conta")};
   if(!dados.nome)return alert("Dê um nome ao cartão.");
   if(id)Object.assign(state.cartoes.find(c=>c.id===id),dados);
@@ -4696,7 +5089,7 @@ function usoCategoria(id){
   const subs=state.categorias.filter(c=>c.paiId===id).length;
   return {tx,valor:Math.round(valor*100)/100,orc,subs};
 }
-function arquivarCategoria(id,arquivar){
+function arquivarCategoria(id,arquivar){if(!exigirEdicaoPerfil())return;
   const c=state.categorias.find(x=>x.id===id);if(!c)return;
   c.arquivada=!!arquivar;
   if(arquivar)state.categorias.forEach(x=>{if(x.paiId===id)x.arquivada=true;});
@@ -4926,7 +5319,7 @@ function aplicarEnxutoNaCarga(p){
   state.migracaoBackup=null; // carga nova: desfazer é limpar/recarregar a carga
 }
 
-function formCategoria(id){
+function formCategoria(id){if(!exigirEdicaoPerfil())return;
   const c=id?state.categorias.find(x=>x.id===id):{nome:"",tipo:"despesa",paiId:null,cor:CORES[0]};
   const pais=doPerfil(state.categorias).filter(x=>!x.paiId&&x.id!==id);
   abrirModal(`<h2>${id?"Editar categoria":"Nova categoria"}</h2>
@@ -4940,14 +5333,14 @@ function formCategoria(id){
   <button class="btn danger" onclick="excluirCategoria('${id}')">Excluir categoria</button>`:""}
   <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
 }
-function salvarCategoria(id){
+function salvarCategoria(id){if(!exigirEdicaoPerfil())return;
   const dados={nome:val("f-nome").trim(),tipo:val("f-tipo"),paiId:val("f-pai")||null,cor:val("f-cor")};
   if(!dados.nome)return alert("Dê um nome à categoria.");
   if(id)Object.assign(state.categorias.find(c=>c.id===id),dados);
   else state.categorias.push(Object.assign({id:uid(),perfilId:state.activeProfileId},dados));
   salvar();fecharModal();render();
 }
-function excluirCategoria(id){
+function excluirCategoria(id){if(!exigirEdicaoPerfil())return;
   const uso=usoCategoria(id);
   if(uso.tx||uso.orc||uso.subs){
     alert("Esta categoria tem "+uso.tx+" lançamento(s)"+(uso.orc?", "+uso.orc+" orçamento(s)":"")+(uso.subs?", "+uso.subs+" subcategoria(s)":"")+" — excluir apagaria o histórico. Use Arquivar (some dos seletores, histórico fica) ou Mesclar com outra categoria.");
@@ -5013,7 +5406,7 @@ function trocarTipoTx(novo,id){
   formTx(id||null,novo,null,draft);
 }
 function formTx(id,tipoInicial,origemInicial,draft){
-  const p=perfilAtivo();if(!p)return formPerfil();
+  const p=perfilAtivo();if(!p)return formPerfil();if(!exigirEdicaoPerfil(p.id))return;
   const t=id?state.transacoes.find(x=>x.id===id):null;
   const tipo=t?t.tipo:(tipoInicial||"despesa");
   const contas=doPerfil(state.contas).filter(c=>!c.arquivada);
@@ -5066,7 +5459,9 @@ function formTx(id,tipoInicial,origemInicial,draft){
     <datalist id="tags-existentes">${tagsExistentes.map(tag=>`<option value="${esc(tag)}">`).join("")}</datalist></div>
   ${!id?switchHTML("f-continuar","Salvar e continuar",false,""):""}
   <details class="mais-info"><summary>Mais informações ▾</summary>
-    <div class="campo"><label>Quem lançou</label><select id="f-quem">${p.membros.map(m=>`<option ${(t?t.criadoPor:(draft&&draft.quem))===m.nome?"selected":""}>${esc(m.nome)}</option>`).join("")}</select></div>
+    <div class="campo"><label>Quem lançou</label>${usuarioAtualSync()
+      ?`<input id="f-quem" value="${esc(t?t.criadoPor||nomeUsuarioAtual():nomeUsuarioAtual())}" readonly aria-readonly="true"><p class="muted">Registrado automaticamente pela sua conta.</p>`
+      :`<select id="f-quem">${p.membros.map(m=>`<option ${(t?t.criadoPor:(draft&&draft.quem))===m.nome?"selected":""}>${esc(m.nome)}</option>`).join("")}</select>`}</div>
     ${!id&&tipo==="despesa"?`<div class="campo"><label>Parcelas (se for no cartão)</label><input id="f-parcelas" type="number" min="1" max="48" value="1"></div>`:""}
     <div class="campo"><label>Observação</label><input id="f-obs" value="${esc(t?t.observacao||"":"")}" placeholder="Opcional"></div>
     <div class="campo"><label>Anexo (comprovante)</label><input id="f-anexo" type="file"></div>
@@ -5162,7 +5557,7 @@ function executarSerie(incluirFuturas){
   }
   salvar();fecharModal();render();
 }
-function salvarTx(id){
+function salvarTx(id){if(!exigirEdicaoPerfil())return;
   const tipo=document.querySelector(".tabs button.ativo")?["despesa","receita","transferencia"][["Despesa","Receita","Transferência"].indexOf(document.querySelector(".tabs button.ativo").textContent)]:"despesa";
   const descricao=val("f-desc").trim(),valor=num("f-valor"),data=val("f-data")||hojeISO();
   if(!descricao||valor<=0)return alert("Informe descrição e valor maior que zero.");
@@ -5188,7 +5583,8 @@ function salvarTx(id){
     observacao:val("f-obs").trim(),
     contaId:origTipo==="conta"?origId:null,cartaoId:origTipo==="cartao"?origId:null,
     contaDestinoId:tipo==="transferencia"?val("f-destino"):null,
-    pago:marcado("f-pago"),criadoPor:val("f-quem"),anexoNome:anexo?anexo.name:null};
+    pago:marcado("f-pago"),criadoPor:val("f-quem")||nomeUsuarioAtual(),
+    criadoPorId:usuarioAtualSync()?usuarioAtualSync().id:null,anexoNome:anexo?anexo.name:null};
   if(tipo==="transferencia"&&base.contaId===base.contaDestinoId)return alert("Escolha contas diferentes para a transferência.");
   const continuar=!id&&document.getElementById("f-continuar")&&marcado("f-continuar");
   let repetidasGeradas=[];
@@ -5204,6 +5600,7 @@ function salvarTx(id){
     const repetirMais=document.getElementById("f-repeticao")?Math.max(0,parseInt(val("f-repeticao"))||0):0;
     if(futuras.length){base._repetirMais=repetirMais;return confirmarSerie("editar",t,futuras,base);}
     if(!base.anexoNome)base.anexoNome=t.anexoNome;
+    base.criadoPor=t.criadoPor||base.criadoPor;base.criadoPorId=t.criadoPorId||base.criadoPorId;
     Object.assign(t,base);
     repetidasGeradas=gerarRepeticoesMenu(t,repetirMais,state.transacoes,uid);
     state.transacoes.push(...repetidasGeradas);
@@ -5228,7 +5625,7 @@ function salvarTx(id){
   if(continuar)formTx(null,tipo,null,{origem,quem:base.criadoPor,tags:tags.join(", ")});
   else fecharModal();
 }
-function excluirTx(id,origem){
+function excluirTx(id,origem){if(!exigirEdicaoPerfil())return;
   const t=state.transacoes.find(x=>x.id===id);if(!t)return;
   const futuras=futurasDaSerie(t);
   if(futuras.length)return confirmarSerie("excluir",t,futuras,null,origem);
@@ -5442,12 +5839,12 @@ function alternarSubmenuTx(qual){
   const alvo=menu.querySelector(".submenu button")||menu.querySelector("button:not(:disabled)");
   if(alvo)alvo.focus({preventScroll:true});
 }
-function aplicarBaseMenuTx(t,base){
+function aplicarBaseMenuTx(t,base){if(!exigirEdicaoPerfil())return;
   const futuras=futurasDaSerie(t);
   if(futuras.length)return confirmarSerie("editar",t,futuras,base,"menu");
   Object.assign(t,base);salvar();fecharModal();render();
 }
-function alterarValorTx(id){
+function alterarValorTx(id){if(!exigirEdicaoPerfil())return;
   const t=state.transacoes.find(x=>x.id===id);if(!t)return;
   abrirModal(`<h2>Alterar valor</h2>
   <p><strong>${esc(t.descricao)}</strong></p>
@@ -5459,7 +5856,7 @@ function alterarValorTx(id){
   const campo=document.getElementById("menu-valor");
   if(campo){campo.focus();campo.select();}
 }
-function salvarValorTx(id){
+function salvarValorTx(id){if(!exigirEdicaoPerfil())return;
   const t=state.transacoes.find(x=>x.id===id);if(!t)return fecharModal();
   const novo=parseValorBRMenu(val("menu-valor"));
   if(!(novo>0))return alert("Informe um valor maior que zero.");
@@ -5475,7 +5872,7 @@ function mostrarToast(msg){
   d.setAttribute("role","status");d.textContent=msg;document.body.appendChild(d);
   setTimeout(()=>{if(d.isConnected)d.remove();},4500);
 }
-function duplicarTx(id,quando){
+function duplicarTx(id,quando){if(!exigirEdicaoPerfil())return;
   const indice=state.transacoes.findIndex(x=>x.id===id);
   const t=state.transacoes[indice];
   if(!t)return alert("Não encontrei este lançamento para duplicar. Feche e abra o app e tente de novo.");
@@ -5494,7 +5891,7 @@ function duplicarTx(id,quando){
   setTimeout(()=>{if(destaqueTxId===copia.id){destaqueTxId=null;
     const l=document.querySelector('[data-tx-id="'+copia.id+'"]');if(l)l.classList.remove("destaque");}},6000);
 }
-function repetirTx(id,meses){
+function repetirTx(id,meses){if(!exigirEdicaoPerfil())return;
   const t=state.transacoes.find(x=>x.id===id);
   if(!t)return alert("Não encontrei este lançamento para repetir.");
   if(t.tipo==="pagamento_fatura"||t.parcelaTotal>1)
@@ -5504,7 +5901,7 @@ function repetirTx(id,meses){
   state.transacoes.push(...copias);salvar();render();
   mostrarToast("✅ Repetição criada: "+copias.length+" lançamento(s) pendente(s), até "+fmtDataBR(copias[copias.length-1].data)+".");
 }
-function transformarTx(id,novoTipo,cartaoId){
+function transformarTx(id,novoTipo,cartaoId){if(!exigirEdicaoPerfil())return;
   const t=state.transacoes.find(x=>x.id===id);if(!t)return;
   const cartao=t.cartaoId?state.cartoes.find(c=>c.id===t.cartaoId):null;
   const preparo=prepararTransformacaoMenu(t,novoTipo,{
@@ -5530,7 +5927,7 @@ function confirmarTransformacaoTx(){
   const t=state.transacoes.find(x=>x.id===id);if(!t)return fecharModal();
   aplicarBaseMenuTx(t,base);
 }
-function alternarEfetivadaTx(id){
+function alternarEfetivadaTx(id){if(!exigirEdicaoPerfil())return;
   const t=state.transacoes.find(x=>x.id===id);if(!t)return;
   t.pago=!t.pago;
   if(!t.pago&&t.cartaoId)t.faturaPaga=false;
@@ -5549,7 +5946,7 @@ window.addEventListener("scroll",e=>{
   if(m&&!(e.target instanceof Node&&m.contains(e.target)))fecharMenuTx();
 },true);
 function fecharFabMenu(){const m=document.getElementById("fab-menu");if(m)m.remove();}
-function abrirFabMenu(){
+function abrirFabMenu(){if(!exigirEdicaoPerfil())return;
   if(document.getElementById("fab-menu"))return fecharFabMenu();
   if(!perfilAtivo())return formPerfil();
   const menu=document.createElement("div");
@@ -5571,8 +5968,11 @@ document.addEventListener("click",e=>{
   if(m&&!m.contains(e.target)&&e.target.id!=="fab")fecharFabMenu();
 });
 syncCapturarSessao();
+conviteCapturarLink();
 syncPrepararAbertura();
+if(syncEstado().convitePendente)view="entrada";
 render();
+if(SYNC_ATIVO&&syncEstado().sessao)conviteAtualizarMembros().then(()=>render()).catch(()=>{});
 if(SYNC_ATIVO&&syncEstado().sessao)syncVerificarDono();
 if(SYNC_ATIVO&&syncPodeSincronizar())syncAgora();
 </script>
