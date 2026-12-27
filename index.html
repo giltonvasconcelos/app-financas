@@ -1428,51 +1428,144 @@ function syncCabecalhos(){
     "Authorization":"Bearer "+((s.sessao&&s.sessao.access_token)||SYNC_CONFIG.anonKey),
     "Content-Type":"application/json"};
 }
-async function syncPush(){
-  if(!SYNC_ATIVO)return {enviados:0,motivo:"desligado"};
+async function syncRenovarSessao(forcar){
+  // Access token dura ~1h: sem renovar, a fila trava em 401 silencioso.
+  const s=syncEstado();
+  if(!s.sessao||!s.sessao.refresh_token)return false;
+  if(!forcar&&s.sessao.expiraEm&&s.sessao.expiraEm>Date.now()+60000)return true;
+  const resp=await fetch(SYNC_CONFIG.url+"/auth/v1/token?grant_type=refresh_token",{
+    method:"POST",headers:{"apikey":SYNC_CONFIG.anonKey,"Content-Type":"application/json"},
+    body:JSON.stringify({refresh_token:s.sessao.refresh_token})});
+  if(!resp.ok)throw new Error("sessão expirada — saia e entre de novo (HTTP "+resp.status+")");
+  const sessao=await resp.json();
+  s.sessao={access_token:sessao.access_token,
+    refresh_token:sessao.refresh_token||s.sessao.refresh_token,
+    expiraEm:Date.now()+1000*(sessao.expires_in||3600)};
+  if(sessao.user)s.usuario={id:sessao.user.id,email:sessao.user.email};
+  return true;
+}
+async function syncGarantirMembro(){
+  // RLS das tabelas de dados exige linha em perfil_membros (pode_editar).
+  // Sem isto, o perfil sobe e todo o resto volta 403 — fila travada.
+  const s=syncEstado();
+  if(!s.usuario||!s.usuario.id)return;
+  const linhas=(state.perfis||[]).map(pf=>({perfil_id:pf.id,user_id:s.usuario.id,papel:"dono"}));
+  if(!linhas.length)return;
+  const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/perfil_membros",{
+    method:"POST",
+    headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=merge-duplicates,return=minimal"}),
+    body:JSON.stringify(linhas)});
+  if(!resp.ok)throw new Error("membro do perfil: HTTP "+resp.status+" "+(await resp.text()).slice(0,180));
+}
+const SYNC_LOTE=200;
+async function syncEnviarLinhas(tabela,linhas){
+  const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
+    method:"POST",
+    headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=merge-duplicates,return=minimal"}),
+    body:JSON.stringify(linhas)});
+  if(resp.ok)return null;
+  return {status:resp.status,detalhe:(await resp.text()).slice(0,180)};
+}
+async function syncPushColecao(colecao,falhas){
   const s=syncEstado();let enviados=0;
+  let itens=s.fila.filter(f=>f.colecao===colecao);
+  if(!itens.length)return 0;
+  // Exclusões via PATCH (tombstone): upsert de linha só com id quebra NOT NULL.
+  for(const f of itens.filter(x=>x.op==="delete")){
+    const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+COLECOES_SYNC[colecao].tabela+
+      "?id=eq."+encodeURIComponent(f.id),{
+      method:"PATCH",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=minimal"}),
+      body:JSON.stringify({atualizado_em:f.em,excluido_em:f.em})});
+    if(resp.ok){s.fila=s.fila.filter(x=>x!==f);enviados++;}
+    else falhas.push({colecao,id:f.id,status:resp.status,detalhe:"exclusão recusada"});
+  }
+  itens=s.fila.filter(f=>f.colecao===colecao&&f.op!=="delete");
+  // Categorias: pai antes da subcategoria (FK pai_id).
+  if(colecao==="categorias"){
+    const ordem=new Map((state.categorias||[]).map((c,i)=>[c.id,c.paiId?1:0]));
+    itens=itens.slice().sort((a,b)=>(ordem.get(a.id)||0)-(ordem.get(b.id)||0));
+  }
+  const pares=itens.map(f=>{
+    const e=(state[colecao]||[]).find(x=>x.id===f.id);
+    return e?{f,linha:syncParaRemoto(colecao,e)}:null;
+  }).filter(Boolean);
+  // Item cuja entidade sumiu localmente sai da fila (nada a enviar).
+  const vivos=new Set(pares.map(x=>x.f.id));
+  s.fila=s.fila.filter(f=>!(f.colecao===colecao&&f.op!=="delete"&&!vivos.has(f.id)));
+  for(let i=0;i<pares.length;i+=SYNC_LOTE){
+    const lote=pares.slice(i,i+SYNC_LOTE);
+    const erro=await syncEnviarLinhas(COLECOES_SYNC[colecao].tabela,lote.map(x=>x.linha));
+    if(!erro){
+      const ids=new Set(lote.map(x=>x.f.id));
+      s.fila=s.fila.filter(f=>!(f.colecao===colecao&&ids.has(f.id)));
+      enviados+=lote.length;continue;
+    }
+    if(erro.status===401||erro.status===403){
+      // Erro sistêmico (sessão/RLS): não adianta linha a linha.
+      falhas.push({colecao,status:erro.status,detalhe:erro.detalhe,qtd:lote.length});
+      break;
+    }
+    // Erro de dado (ex.: valor=0): isola a linha ruim, o resto sobe.
+    for(const x of lote){
+      const e1=await syncEnviarLinhas(COLECOES_SYNC[colecao].tabela,[x.linha]);
+      if(!e1){s.fila=s.fila.filter(f=>f!==x.f);enviados++;}
+      else{x.f.tentativas=(x.f.tentativas||0)+1;x.f.erro="HTTP "+e1.status+" "+e1.detalhe;
+        falhas.push({colecao,id:x.f.id,status:e1.status,detalhe:e1.detalhe});}
+    }
+  }
+  return enviados;
+}
+async function syncPush(){
+  if(!SYNC_ATIVO)return {enviados:0,falhas:[],motivo:"desligado"};
+  const s=syncEstado(),falhas=[];let enviados=0;
+  await syncRenovarSessao(false);
+  enviados+=await syncPushColecao("perfis",falhas);
+  await syncGarantirMembro();
   for(const colecao of Object.keys(COLECOES_SYNC)){
-    const itens=s.fila.filter(f=>f.colecao===colecao);
-    if(!itens.length)continue;
-    const linhas=itens.map(f=>{
-      if(f.op==="delete")return {id:f.id,perfil_id:f.perfilId===f.id?undefined:f.perfilId,
-        atualizado_em:f.em,excluido_em:f.em};
-      const e=(state[colecao]||[]).find(x=>x.id===f.id);
-      return e?syncParaRemoto(colecao,e):null;
-    }).filter(Boolean);
-    if(!linhas.length)continue;
-    const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+COLECOES_SYNC[colecao].tabela,{
-      method:"POST",
-      headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=merge-duplicates,return=minimal"}),
-      body:JSON.stringify(linhas)});
-    if(!resp.ok)throw new Error("push "+colecao+": HTTP "+resp.status);
-    const ids=new Set(itens.map(f=>f.id));
-    s.fila=s.fila.filter(f=>!(f.colecao===colecao&&ids.has(f.id)));
-    enviados+=itens.length;
+    if(colecao==="perfis")continue;
+    enviados+=await syncPushColecao(colecao,falhas);
   }
   syncSnapshot=syncFoto();salvar();
-  return {enviados};
+  return {enviados,falhas};
 }
 async function syncPull(){
   if(!SYNC_ATIVO)return {aplicados:0,motivo:"desligado"};
   const s=syncEstado();let aplicados=0,maior=s.ultimoPull;
+  await syncRenovarSessao(false);
   for(const colecao of Object.keys(COLECOES_SYNC)){
-    const q="?select=*&order=atualizado_em.asc"+
-      (s.ultimoPull?"&atualizado_em=gt."+encodeURIComponent(s.ultimoPull):"");
-    const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+COLECOES_SYNC[colecao].tabela+q,
-      {headers:syncCabecalhos()});
-    if(!resp.ok)throw new Error("pull "+colecao+": HTTP "+resp.status);
-    const linhas=await resp.json();
-    aplicados+=syncMesclar(colecao,linhas);
-    linhas.forEach(r=>{if(!maior||r.atualizado_em>maior)maior=r.atualizado_em;});
+    // PostgREST corta em 1000 linhas: paginar até esgotar.
+    for(let offset=0;;offset+=1000){
+      const q="?select=*&order=atualizado_em.asc&limit=1000&offset="+offset+
+        (s.ultimoPull?"&atualizado_em=gt."+encodeURIComponent(s.ultimoPull):"");
+      const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+COLECOES_SYNC[colecao].tabela+q,
+        {headers:syncCabecalhos()});
+      if(!resp.ok)throw new Error("pull "+colecao+": HTTP "+resp.status);
+      const linhas=await resp.json();
+      aplicados+=syncMesclar(colecao,linhas);
+      linhas.forEach(r=>{if(!maior||r.atualizado_em>maior)maior=r.atualizado_em;});
+      if(linhas.length<1000)break;
+    }
   }
   s.ultimoPull=maior;syncSnapshot=syncFoto();salvar();render();
   return {aplicados};
 }
 async function syncAgora(){
-  if(!SYNC_ATIVO)return;
-  try{await syncPush();await syncPull();}
-  catch(e){console.warn("Sincronização pendente (fila preservada):",e.message);}
+  if(!SYNC_ATIVO)return {ok:false,motivo:"desligado"};
+  const s=syncEstado();
+  try{
+    const push=await syncPush();
+    await syncPull();
+    s.ultimoErro=push.falhas.length?
+      push.falhas.length+" item(ns) recusado(s): "+push.falhas[0].colecao+
+      " HTTP "+push.falhas[0].status+" "+(push.falhas[0].detalhe||""):null;
+    if(!s.fila.length)s.ultimaSync=new Date().toISOString();
+    salvar();render();
+    return {ok:!push.falhas.length,enviados:push.enviados,falhas:push.falhas,fila:s.fila.length};
+  }catch(e){
+    s.ultimoErro=e.message;salvar();render();
+    console.warn("Sincronização pendente (fila preservada):",e.message);
+    return {ok:false,erro:e.message,fila:s.fila.length};
+  }
 }
 function syncEntrarGoogle(){
   if(!SYNC_ATIVO)return;
@@ -1544,8 +1637,9 @@ async function entradaConfirmarCodigo(){
 async function entradaConfirmarMigracao(){
   if(!confirm("Enviar os dados deste aparelho para a sua conta e sincronizar? Faça backup antes se quiser voltar atrás."))return;
   const s=syncEstado();s.migracaoPendente=false;s.migracaoConfirmada=true;
-  syncBootstrap();salvar();await syncAgora();render();
-  alert("Sincronização ligada. Sem internet, o app continua offline e envia ao reconectar.");
+  syncBootstrap();salvar();const r=await syncAgora();render();
+  alert(r&&r.fila?("Ficaram "+r.fila+" pendente(s) na fila — veja o erro na tela Conta e sincronização. Nada se perdeu neste aparelho.")
+    :"Sincronização ligada e fila vazia. Sem internet, o app continua offline e envia ao reconectar.");
 }
 function entradaSair(){const s=syncEstado();s.sessao=null;s.usuario=null;salvar();render();}
 function viewEntrada(){
@@ -1624,7 +1718,7 @@ function viewEntrada(){
     corpo=`<div class="card">
       <strong>✅ Conta conectada${usuario&&usuario.email?" — "+esc(usuario.email):""}</strong>
       <p class="muted" style="margin-top:8px">Seus perfis neste aparelho sobem para a sua conta e passam a sincronizar com seus outros aparelhos e com as pessoas convidadas.</p>
-      <p style="margin-top:10px">☁️ Sincronizado agora • fila vazia (${fila} pendente${fila===1?"":"s"})</p>
+      ${fila?`<p style="margin-top:10px">⏳ <strong>${fila} pendente${fila===1?"":"s"} ainda não sincronizado${fila===1?"":"s"}.</strong>${syncEstado().ultimoErro?`<br><span class="muted">Último erro: ${esc(syncEstado().ultimoErro)}</span>`:""}</p>`:`<p style="margin-top:10px">☁️ Sincronizado • fila vazia</p>`}
       ${syncEstado().migracaoPendente?`<button class="btn" onclick="entradaConfirmarMigracao()">Confirmar migração e sincronizar</button>`:`<button class="btn sec" onclick="syncAgora().then(render)">Sincronizar agora</button>`}
       <button class="btn sec" onclick="entradaSair()">Sair da conta</button>
       <p class="muted" style="margin-top:10px;font-size:.85rem">Sair não apaga nada: os dados continuam neste aparelho e na sua conta.</p>
@@ -4442,6 +4536,7 @@ document.addEventListener("click",e=>{
 });
 syncCapturarSessao();
 render();
+if(SYNC_ATIVO&&syncEstado().sessao&&syncEstado().migracaoConfirmada)syncAgora();
 </script>
 <script>
 /* PWA: registra o service worker só em contexto seguro (https/localhost).
