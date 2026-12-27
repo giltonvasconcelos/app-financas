@@ -1630,7 +1630,7 @@ function syncAdotarPerfilRemoto(r){
   s.excluidos.forEach(f=>{if(f.id===velho)f.id=novo;if(f.perfilId===velho)f.perfilId=novo;});
   return true;
 }
-function syncRemapearCategoriasOrfas(perfisOk){
+function syncRemapearCategoriasOrfas(perfisOk,opcoes){
   // Categorias-semente (modelo Enxuto) podem ficar com perfilId de um
   // perfil que não existe mais neste aparelho (ex.: perfil recriado/
   // adotado com outro id): a fila retém as 51 "aguardando" para sempre.
@@ -1653,9 +1653,38 @@ function syncRemapearCategoriasOrfas(perfisOk){
   CATS_ENXUTO.forEach(([nome,tipo,subs])=>{nomesSemente.add(norm(nome)+"|"+tipo);
     subs.forEach(sub=>nomesSemente.add(norm(sub)+"|"+tipo));});
   const grupos={};
-  (state.categorias||[]).filter(c=>!c.exemplo&&c.perfilId&&!syncPerfilPorId(c.perfilId))
-    .forEach(c=>{(grupos[c.perfilId]=grupos[c.perfilId]||[]).push(c);});
   const resultado=[], diagnosticos=[];
+  // v18: item de upsert na fila sem registro neste aparelho nunca sobe
+  // (entidade sumiu; a v17 retinha os 51 sem diagnóstico). Sai da fila
+  // com motivo gravado. Exclusão sem registro é tombstone: fica, nomeada.
+  const semRegistro={};
+  syncEstado().fila=syncEstado().fila.filter(f=>{
+    if(f.colecao!=="categorias")return true;
+    const e=(state.categorias||[]).find(x=>x.id===f.id);
+    if(e)return true;
+    if(f.op==="delete"){
+      diagnosticos.push({qtd:1,sementes:0,destino:null,candidatos:[],
+        motivo:"exclusão aguardando o perfil "+syncNomePerfil(f.perfilId)+" — registro já não existe neste aparelho"});
+      return true;
+    }
+    const k=f.perfilId||"sem-perfil";semRegistro[k]=(semRegistro[k]||0)+1;
+    return false;
+  });
+  Object.entries(semRegistro).forEach(([pid,qtd])=>diagnosticos.push({qtd,sementes:0,
+    destino:null,candidatos:[],
+    motivo:qtd+" item(ns) da fila sem registro neste aparelho ("+syncNomePerfil(pid)+
+      ") — removidos da fila, nada a enviar e nada se perdeu"}));
+  // Órfã de verdade ou presa a perfil exemplo/não-real. Só entra grupo
+  // com item na fila ou perfil ausente, para categoria de exemplo do
+  // onboarding não virar ruído na tela Conta.
+  const naFila=new Set(syncEstado().fila.filter(f=>f.colecao==="categorias").map(f=>f.id));
+  (state.categorias||[]).filter(c=>{
+      if(!c.perfilId)return false;
+      const pf=syncPerfilPorId(c.perfilId);
+      if(pf&&syncPerfilReal(pf))return false;
+      return !pf||naFila.has(c.id);
+    })
+    .forEach(c=>{(grupos[c.perfilId]=grupos[c.perfilId]||[]).push(c);});
   Object.entries(grupos).forEach(([orfaId,grupo])=>{
     const sementes=grupo.filter(c=>nomesSemente.has(norm(c.nome)+"|"+c.tipo)).length;
     if(sementes<Math.ceil(grupo.length*0.8)){
@@ -1679,7 +1708,8 @@ function syncRemapearCategoriasOrfas(perfisOk){
         if(o.categoriaId&&grupoIds.has(o.categoriaId))refs++;
         if(o.subcategoriaId&&grupoIds.has(o.subcategoriaId))refs++;
       });
-      return {pf,sobreposicao,refs,confirmado:!perfisOk||perfisOk.has(pf.id)};
+      return {pf,sobreposicao,refs,totalCategorias:(state.categorias||[]).filter(c=>c.perfilId===pf.id).length,
+        confirmado:!!perfisOk&&perfisOk.has(pf.id)};
     });
     let escolhido=null,motivo="";
     const comRefs=candidatos.filter(x=>x.refs>0).sort((a,b)=>b.refs-a.refs);
@@ -1691,7 +1721,18 @@ function syncRemapearCategoriasOrfas(perfisOk){
       if(quaseSem.length===1){
         escolhido=quaseSem[0];
         motivo="único perfil quase sem esse conjunto ("+escolhido.sobreposicao+" de "+grupo.length+" já existem nele)";
-      }else{
+      }else if(candidatos.length>1){
+        // Margem clara de falta: quem menos tem o conjunto, bem à frente
+        // do segundo (ex.: Leonice 0/51 x Familiar 22/51).
+        const ord=candidatos.slice().sort((a,b)=>a.sobreposicao-b.sobreposicao);
+        if(ord[0].sobreposicao<=Math.floor(grupo.length*0.25)
+          &&ord[1].sobreposicao-ord[0].sobreposicao>=Math.max(10,Math.ceil(grupo.length*0.3))){
+          escolhido=ord[0];
+          motivo="perfil que mais falta esse conjunto, com margem ("+ord[0].sobreposicao+
+            " de "+grupo.length+" já existem nele; o próximo tem "+ord[1].sobreposicao+")";
+        }
+      }
+      if(!escolhido){
         const ativo=candidatos.find(x=>x.pf.id===state.activeProfileId);
         const outros=candidatos.filter(x=>x!==ativo);
         if(ativo&&ativo.sobreposicao<=Math.floor(grupo.length*0.35)
@@ -1705,8 +1746,9 @@ function syncRemapearCategoriasOrfas(perfisOk){
       destino:escolhido?(escolhido.pf.nome||escolhido.pf.id):null,
       confirmado:escolhido?escolhido.confirmado:null,
       motivo:escolhido?motivo:"destino ambíguo — nenhum perfil se destacou pelas referências nem pela falta do conjunto",
-      candidatos:candidatos.map(x=>({nome:x.pf.nome||x.pf.id,sobreposicao:x.sobreposicao,refs:x.refs,confirmado:x.confirmado}))});
+      candidatos:candidatos.map(x=>({nome:x.pf.nome||x.pf.id,sobreposicao:x.sobreposicao,refs:x.refs,totalCategorias:x.totalCategorias,confirmado:x.confirmado}))});
     if(!escolhido)return; // ambíguo: não remapeia, motivo gravado acima
+    if(opcoes&&opcoes.somenteDiagnostico)return; // conta diferente: só motivo
     const destino=escolhido.pf, s=syncEstado(), agora=new Date().toISOString();
     const mapa={}, mescladas=[];
     const ordenado=grupo.slice().sort((a,b)=>(a.paiId?1:0)-(b.paiId?1:0));
@@ -1716,7 +1758,7 @@ function syncRemapearCategoriasOrfas(perfisOk){
         &&norm(x.nome)===norm(c.nome)&&x.tipo===c.tipo&&(x.paiId||null)===paiFinal);
       if(existente){mapa[c.id]=existente.id;mescladas.push(c.id);return;}
       mapa[c.id]=c.id;
-      c.perfilId=destino.id;c.paiId=paiFinal;c.atualizadoEm=agora;
+      c.perfilId=destino.id;c.paiId=paiFinal;c.atualizadoEm=agora;delete c.exemplo;
       syncEnfileirar("categorias",c.id,"upsert",destino.id);
     });
     if(mescladas.length){
@@ -1745,7 +1787,34 @@ function syncRemapearCategoriasOrfas(perfisOk){
     resultado.push({de:orfaId,para:destino.id,paraNome:destino.nome,remapeadas,mescladas:mescladas.length,motivo,confirmado:escolhido.confirmado});
   });
   syncEstado().ultimoDiagnosticoOrfas=diagnosticos;
+  syncEstado().ultimoDiagnosticoOrfasEm=new Date().toISOString();
   return resultado;
+}
+function syncPrepararAbertura(){
+  // v18: diagnóstico/remapeamento local já na abertura, sem depender de
+  // rodada de rede concluída (captura 11h03: v17 aberta, erro velho da
+  // v16 na tela e nenhum motivo). Conta diferente: só diagnostica.
+  const s=syncEstado();
+  try{
+    if(s.usuario&&s.usuario.id)syncAoEntrar();
+    const contaOk=!s.trocaContaPendente&&(!s.contaDonaLocal||!s.usuario||
+      s.contaDonaLocal.id===s.usuario.id);
+    const r=syncRemapearCategoriasOrfas(new Set(),{somenteDiagnostico:!contaOk});
+    salvar();
+    return r;
+  }catch(e){
+    s.ultimoDiagnosticoOrfas=[{qtd:0,sementes:0,destino:null,candidatos:[],
+      motivo:"falha ao diagnosticar categorias sem perfil: "+e.message}];
+    s.ultimoDiagnosticoOrfasEm=new Date().toISOString();
+    try{salvar();}catch(_){}
+    return [];
+  }
+}
+function syncRegistrarErro(msg){
+  const s=syncEstado();
+  s.ultimoErro=msg||null;
+  s.ultimoErroEm=msg?new Date().toISOString():null;
+  s.ultimoErroVersao=msg?APP_VERSAO:null;
 }
 function syncDiagnosticoOrfasHTML(){
   const ds=syncEstado().ultimoDiagnosticoOrfas;
@@ -1860,7 +1929,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v17-20261227";
+const APP_VERSAO="financas-v18-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -1984,12 +2053,18 @@ function syncAgora(){
   if(syncEmAndamento)return syncEmAndamento;
   syncEmAndamento=(async()=>{
     const s=syncEstado();
+    s.ultimaTentativaSync=new Date().toISOString();
     if(!syncPodeSincronizar()){
-      if(s.trocaContaPendente)s.ultimoErro="Sincronização pausada: os dados deste aparelho são de outra conta ("+
-        ((s.contaDonaLocal&&s.contaDonaLocal.email)||"conta anterior")+"). Nada foi enviado para esta conta.";
+      syncRegistrarErro(s.trocaContaPendente
+        ?"Sincronização pausada: os dados deste aparelho são de outra conta ("+
+          ((s.contaDonaLocal&&s.contaDonaLocal.email)||"conta anterior")+"). Nada foi enviado para esta conta."
+        :!s.sessao||!s.usuario?"Sincronização aguardando entrada na conta."
+        :"Sincronização aguardando a confirmação de migração para esta conta ("+
+          (s.usuario.email||"")+") — confirme em Conta e sincronização.");
       salvar();render();
       return {ok:false,motivo:"conta-diferente-ou-migracao-pendente",fila:s.fila.length};
     }
+    s.sincronizando=true;salvar();render();
     try{
       await syncVerificarDono();
       const push=await syncPush();
@@ -2007,17 +2082,17 @@ function syncAgora(){
         partes.push(Object.values(grupos).map(g=>g.qtd+" aguardando o perfil "+g.perfil+
           " ("+g.colecao+")").join("; "));
       }
-      s.ultimoErro=partes.length?partes.join(" • "):null;
+      syncRegistrarErro(partes.length?partes.join(" • "):null);
       if(!s.fila.length)s.ultimaSync=new Date().toISOString();
       salvar();render();
       return {ok:!partes.length&&!s.fila.length,enviados:push.enviados,
         falhas:push.falhas,aguardando:push.aguardando||[],fila:s.fila.length};
     }catch(e){
-      s.ultimoErro=e.message;salvar();render();
+      syncRegistrarErro(e.message);salvar();render();
       console.warn("Sincronização pendente (fila preservada):",e.message);
       return {ok:false,erro:e.message,fila:s.fila.length};
     }
-  })().finally(()=>{syncEmAndamento=null;});
+  })().finally(()=>{syncEmAndamento=null;const s=syncEstado();if(s.sincronizando){s.sincronizando=false;salvar();render();}});
   return syncEmAndamento;
 }
 function syncEntrarGoogle(){
@@ -2218,7 +2293,7 @@ function viewEntrada(){
     corpo=`<div class="card">
       <strong>✅ Conta conectada${usuario&&usuario.email?" — "+esc(usuario.email):""}</strong>
       <p class="muted" style="margin-top:8px">Seus perfis neste aparelho sobem para a sua conta e passam a sincronizar com seus outros aparelhos e com as pessoas convidadas.</p>
-      ${fila?`<p style="margin-top:10px">⏳ <strong>${fila} pendente${fila===1?"":"s"} ainda não sincronizado${fila===1?"":"s"}${filaResumo?" ("+esc(filaResumo)+")":""}.</strong>${syncEstado().ultimoErro?`<br><span class="muted">Último erro: ${esc(syncEstado().ultimoErro)}</span>`:""}${syncDiagnosticoOrfasHTML()}</p>`:`<p style="margin-top:10px">☁️ Sincronizado • fila vazia</p>`}
+      ${fila?`<p style="margin-top:10px">⏳ <strong>${fila} pendente${fila===1?"":"s"} ainda não sincronizado${fila===1?"":"s"}${filaResumo?" ("+esc(filaResumo)+")":""}.</strong>${syncEstado().sincronizando?`<br><span class="muted">Sincronizando agora…</span>`:""}${syncEstado().ultimoErro?`<br><span class="muted">Último erro: ${esc(syncEstado().ultimoErro)}${syncEstado().ultimoErroVersao?" ("+esc(syncEstado().ultimoErroVersao)+")":""}</span>`:""}${syncDiagnosticoOrfasHTML()}</p>`:`<p style="margin-top:10px">☁️ Sincronizado • fila vazia</p>`}
       ${syncEstado().trocaContaPendente?`<button class="btn" onclick="entradaTrocaManter()">Manter neste aparelho, sem enviar (recomendado)</button>
       <button class="btn sec" onclick="entradaTrocaEnviar()">Enviar estes dados para esta conta</button>
       <button class="btn sec" onclick="entradaTrocaApagar()">Apagar deste aparelho e baixar os desta conta</button>`
@@ -5038,6 +5113,7 @@ document.addEventListener("click",e=>{
   if(m&&!m.contains(e.target)&&e.target.id!=="fab")fecharFabMenu();
 });
 syncCapturarSessao();
+syncPrepararAbertura();
 render();
 if(SYNC_ATIVO&&syncEstado().sessao)syncVerificarDono();
 if(SYNC_ATIVO&&syncPodeSincronizar())syncAgora();
