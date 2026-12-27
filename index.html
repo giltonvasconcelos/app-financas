@@ -1387,6 +1387,64 @@ function syncEstado(){
   if(s.usuario===undefined)s.usuario=null;
   return s;
 }
+const SYNC_PERFIS_EXEMPLO_IDS=new Set(["p-familiar","p-pessoal","p-mei","p-cliente"]);
+const SYNC_PERFIS_EXEMPLO_NOMES=new Set(["familiar","pessoal","mei — serviços","empresa cliente a"]);
+function syncPerfilPorId(id){return (state.perfis||[]).find(pf=>pf.id===id)||null;}
+function syncPerfilTemDadosReais(pf){
+  if(!pf)return false;
+  if(pf.modeloCategorias)return true;
+  const colecoes=["contas","cartoes","transacoes","orcamentos","metas"];
+  if(colecoes.some(c=>(state[c]||[]).some(e=>e.perfilId===pf.id&&!e.exemplo)))return true;
+  const nome=String(pf.nome||"").trim().toLowerCase();
+  const temCategorias=(state.categorias||[]).some(e=>e.perfilId===pf.id);
+  const temExemplo=colecoes.some(c=>(state[c]||[]).some(e=>e.perfilId===pf.id&&e.exemplo));
+  return temCategorias&&!temExemplo&&!SYNC_PERFIS_EXEMPLO_IDS.has(pf.id)&&!SYNC_PERFIS_EXEMPLO_NOMES.has(nome);
+}
+function syncPerfilReal(pf){return !!pf&&(!pf.exemplo||syncPerfilTemDadosReais(pf));}
+function syncPrepararPerfisReais(){
+  // Perfil real marcado exemplo por restauração/pull antigo não pode reter
+  // as categorias em silêncio: limpa a marca e enfileira os dados dele.
+  const transicionados=[];
+  (state.perfis||[]).forEach(pf=>{
+    if(pf.exemplo&&syncPerfilTemDadosReais(pf)){delete pf.exemplo;transicionados.push(pf.id);}
+  });
+  transicionados.forEach(pid=>{
+    Object.keys(COLECOES_SYNC).forEach(c=>(state[c]||[])
+      .filter(e=>!e.exemplo&&(c==="perfis"?e.id===pid:e.perfilId===pid))
+      .forEach(e=>syncEnfileirar(c,e.id,"upsert",c==="perfis"?e.id:e.perfilId)));
+  });
+  return transicionados;
+}
+function syncEntidadeElegivel(colecao,e){
+  if(!e||e.exemplo)return false;
+  if(colecao==="perfis")return syncPerfilReal(e);
+  const pf=syncPerfilPorId(e.perfilId);
+  return !pf||syncPerfilReal(pf); // órfão entra e é nomeado, nunca some
+}
+function syncPurgarFilaExemplo(){
+  const s=syncEstado(),antes=s.fila.length;
+  s.fila=s.fila.filter(f=>{
+    const e=(state[f.colecao]||[]).find(x=>x.id===f.id);
+    if(e&&e.exemplo)return false;
+    const pf=f.colecao==="perfis"?(e||syncPerfilPorId(f.id)):syncPerfilPorId((e&&e.perfilId)||f.perfilId);
+    if(pf&&!syncPerfilReal(pf))return false;
+    return true;
+  });
+  return antes-s.fila.length;
+}
+function syncResumoFila(){
+  const nomes={perfis:["perfil","perfis"],contas:["conta","contas"],cartoes:["cartão","cartões"],
+    categorias:["categoria","categorias"],transacoes:["transação","transações"],
+    orcamentos:["orçamento","orçamentos"],metas:["meta","metas"]};
+  const cont={};
+  syncEstado().fila.forEach(f=>{cont[f.colecao]=(cont[f.colecao]||0)+1;});
+  return Object.keys(COLECOES_SYNC).filter(c=>cont[c])
+    .map(c=>cont[c]+" "+nomes[c][cont[c]===1?0:1]).join(", ");
+}
+function syncNomePerfil(id){
+  const pf=syncPerfilPorId(id);
+  return pf?(pf.nome||pf.id):"perfil não encontrado neste aparelho";
+}
 let syncSnapshot=null;
 function syncFoto(){
   const foto={};
@@ -1410,12 +1468,13 @@ function syncObservar(){
     Object.keys(depois).forEach(id=>{
       if(antes[id]!==depois[id]){
         const e=(state[c]||[]).find(x=>x.id===id);
-        if(e){e.atualizadoEm=agora;syncEnfileirar(c,id,"upsert",e.perfilId||id);}
+        if(e&&syncEntidadeElegivel(c,e)){e.atualizadoEm=agora;syncEnfileirar(c,id,"upsert",e.perfilId||id);}
       }
     });
     Object.keys(antes).forEach(id=>{
       if(!(id in depois)){
         const velho=JSON.parse(antes[id]);
+        if(!syncEntidadeElegivel(c,velho))return;
         syncEstado().excluidos.push({colecao:c,id,perfilId:velho.perfilId||id,excluidoEm:agora});
         syncEnfileirar(c,id,"delete",velho.perfilId||id);
       }
@@ -1436,11 +1495,16 @@ function migrarIdsParaUuid(){
     if(Array.isArray(e.aportes))e.aportes.forEach(a=>{a.id=novo(a.id);});
   }));
   if(state.activeProfileId)state.activeProfileId=novo(state.activeProfileId);
+  const s=syncEstado();
+  s.fila.forEach(f=>{if(mapa[f.id])f.id=mapa[f.id];if(mapa[f.perfilId])f.perfilId=mapa[f.perfilId];});
+  s.excluidos.forEach(f=>{if(mapa[f.id])f.id=mapa[f.id];if(mapa[f.perfilId])f.perfilId=mapa[f.perfilId];});
   return Object.keys(mapa).length;
 }
 function syncBootstrap(){
+  syncPrepararPerfisReais();
   const remapeados=migrarIdsParaUuid(), agora=new Date().toISOString();
-  Object.keys(COLECOES_SYNC).forEach(c=>(state[c]||[]).filter(e=>!e.exemplo).forEach(e=>{
+  syncPurgarFilaExemplo();
+  Object.keys(COLECOES_SYNC).forEach(c=>(state[c]||[]).filter(e=>syncEntidadeElegivel(c,e)).forEach(e=>{
     if(!e.atualizadoEm)e.atualizadoEm=agora;
     syncEnfileirar(c,e.id,"upsert",e.perfilId||e.id);
   }));
@@ -1453,8 +1517,10 @@ function syncParaRemoto(colecao,e){
     if(e[local]!==undefined)out[remoto]=e[local];
   });
   Object.keys(e).forEach(k=>{
-    if(k!=="id"&&k!=="atualizadoEm"&&!(k in cfg.campos))extra[k]=e[k];
+    if(k!=="id"&&k!=="atualizadoEm"&&k!=="exemplo"&&!(k in cfg.campos))extra[k]=e[k];
   });
+  if(colecao==="categorias"&&out.pai_id&&
+     !(state.categorias||[]).some(c=>c.id===out.pai_id&&c.perfilId===e.perfilId))out.pai_id=null;
   if(colecao!=="orcamentos")out.extra=extra;
   out.atualizado_em=e.atualizadoEm||new Date().toISOString();
   out.excluido_em=null;
@@ -1467,6 +1533,7 @@ function syncParaLocal(colecao,r){
     if(r[remoto]!==undefined)e[local]=r[remoto];
   });
   e.atualizadoEm=r.atualizado_em;
+  if(colecao==="perfis")delete e.exemplo; // perfil no servidor é real
   return e;
 }
 function syncAdotarPerfilRemoto(r){
@@ -1476,11 +1543,12 @@ function syncAdotarPerfilRemoto(r){
   // referências — em vez de criar um segundo perfil igual. Ambíguo: não mexe.
   if(!r||r.excluido_em)return false;
   const norm=v=>String(v||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
-  if((state.perfis||[]).some(p=>p.id===r.id))return false;
-  const cand=(state.perfis||[]).filter(p=>!p.exemplo&&norm(p.nome)===norm(r.nome)&&norm(p.tipo)===norm(r.tipo));
+  const mesmo=(state.perfis||[]).find(p=>p.id===r.id);
+  if(mesmo){if(mesmo.exemplo&&syncPerfilTemDadosReais(mesmo))delete mesmo.exemplo;return false;}
+  const cand=(state.perfis||[]).filter(p=>syncPerfilReal(p)&&norm(p.nome)===norm(r.nome)&&norm(p.tipo)===norm(r.tipo));
   if(cand.length!==1)return false;
   const velho=cand[0].id, novo=r.id;
-  cand[0].id=novo;
+  cand[0].id=novo;delete cand[0].exemplo;
   Object.keys(COLECOES_SYNC).forEach(c=>(state[c]||[]).forEach(e=>{if(e.perfilId===velho)e.perfilId=novo;}));
   if(state.activeProfileId===velho)state.activeProfileId=novo;
   const s=syncEstado();
@@ -1538,22 +1606,33 @@ async function syncGarantirPerfisEMembro(){
   // os dados do perfil bom (lote atômico era a causa do 403 persistente:
   // 2 perfis locais, 1 no servidor, lote inteiro recusado).
   const s=syncEstado(), ok=new Set(), falhas=[];
+  syncPrepararPerfisReais();migrarIdsParaUuid();syncPurgarFilaExemplo();
   if(!s.usuario||!s.usuario.id)return {ok,falhas};
-  const perfis=(state.perfis||[]).filter(pf=>!pf.exemplo&&ehUuid(pf.id));
+  const perfis=(state.perfis||[]).filter(pf=>syncPerfilReal(pf)&&ehUuid(pf.id));
+  const tentarMembro=async pf=>{
+    let resp=await fetch(SYNC_CONFIG.url+"/rest/v1/rpc/garantir_membro_dono",{
+      method:"POST",headers:syncCabecalhos(),body:JSON.stringify({p_perfil:pf.id})});
+    if(resp.ok)return null;
+    const r2=await fetch(SYNC_CONFIG.url+"/rest/v1/perfil_membros",{
+      method:"POST",
+      headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=ignore-duplicates,return=minimal"}),
+      body:JSON.stringify([{perfil_id:pf.id,user_id:s.usuario.id,papel:"dono"}])});
+    return r2.ok?null:{status:r2.status,detalhe:(await r2.text()).slice(0,140)};
+  };
   for(const pf of perfis){
-    let resp=await fetch(SYNC_CONFIG.url+"/rest/v1/perfis_financeiros",{
+    const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/perfis_financeiros",{
       method:"POST",
       headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=ignore-duplicates,return=minimal"}),
       body:JSON.stringify([syncParaRemoto("perfis",pf)])});
-    if(!resp.ok){falhas.push({perfil:pf.nome||pf.id,etapa:"perfil",status:resp.status,detalhe:(await resp.text()).slice(0,140)});continue;}
-    resp=await fetch(SYNC_CONFIG.url+"/rest/v1/rpc/garantir_membro_dono",{
-      method:"POST",headers:syncCabecalhos(),body:JSON.stringify({p_perfil:pf.id})});
-    if(!resp.ok){ // RPC ausente (404) ou recusada: insert direto ignore
-      const r2=await fetch(SYNC_CONFIG.url+"/rest/v1/perfil_membros",{
-        method:"POST",
-        headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=ignore-duplicates,return=minimal"}),
-        body:JSON.stringify([{perfil_id:pf.id,user_id:s.usuario.id,papel:"dono"}])});
-      if(!r2.ok){falhas.push({perfil:pf.nome||pf.id,etapa:"membro",status:r2.status,detalhe:(await r2.text()).slice(0,140)});continue;}
+    const erroPerfil=resp.ok?null:{status:resp.status,detalhe:(await resp.text()).slice(0,140)};
+    // Perfil já existente pode recusar o insert e ainda assim ter membro:
+    // confirma o membro antes de declarar o perfil travado.
+    const erroMembro=await tentarMembro(pf);
+    if(erroMembro){
+      const e=erroPerfil||erroMembro;
+      falhas.push({perfil:pf.nome||pf.id,etapa:erroPerfil?"perfil/membro":"membro",
+        status:e.status,detalhe:e.detalhe});
+      continue;
     }
     ok.add(pf.id);
   }
@@ -1582,7 +1661,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v14-20261227";
+const APP_VERSAO="financas-v15-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -1592,14 +1671,29 @@ async function syncEnviarLinhas(tabela,linhas){
   if(resp.ok)return null;
   return {status:resp.status,detalhe:(await resp.text()).slice(0,180)};
 }
-async function syncPushColecao(colecao,falhas){
+async function syncPushColecao(colecao,falhas,aguardando){
   const s=syncEstado();let enviados=0;
-  // Exemplo nunca sincroniza; dado de perfil sem membro confirmado espera
-  // na fila sem derrubar o lote dos perfis bons.
-  const exIds=new Set((state[colecao]||[]).filter(e=>e.exemplo).map(e=>e.id));
-  s.fila=s.fila.filter(f=>!(f.colecao===colecao&&exIds.has(f.id)));
-  let itens=s.fila.filter(f=>f.colecao===colecao&&
-    (colecao==="perfis"||!syncPerfisOk||!f.perfilId||syncPerfisOk.has(f.perfilId)));
+  // Exemplo nunca sincroniza. O perfil válido é o da entidade atual, não
+  // um perfilId velho guardado na fila (causa de retenção silenciosa).
+  syncPrepararPerfisReais();
+  s.fila.filter(f=>f.colecao===colecao).forEach(f=>{
+    const e=(state[colecao]||[]).find(x=>x.id===f.id);
+    if(!e)return;
+    if(colecao==="perfis")f.perfilId=e.id;
+    else if(syncPerfilReal(syncPerfilPorId(e.perfilId)))f.perfilId=e.perfilId;
+    else if(syncPerfilReal(syncPerfilPorId(f.perfilId)))e.perfilId=f.perfilId;
+    else if(syncPerfilPorId(e.perfilId))f.perfilId=e.perfilId;
+  });
+  syncPurgarFilaExemplo();
+  const perfilDoItem=f=>{
+    const e=(state[colecao]||[]).find(x=>x.id===f.id);
+    return colecao==="perfis"?f.id:((e&&e.perfilId)||f.perfilId);
+  };
+  const liberado=f=>!!syncPerfisOk&&syncPerfisOk.has(perfilDoItem(f));
+  s.fila.filter(f=>f.colecao===colecao&&!liberado(f)).forEach(f=>{
+    if(aguardando)aguardando.push({colecao,perfilId:perfilDoItem(f),perfil:syncNomePerfil(perfilDoItem(f))});
+  });
+  let itens=s.fila.filter(f=>f.colecao===colecao&&liberado(f));
   if(!itens.length)return 0;
   // Exclusões via PATCH (tombstone): upsert de linha só com id quebra NOT NULL.
   for(const f of itens.filter(x=>x.op==="delete")){
@@ -1610,7 +1704,7 @@ async function syncPushColecao(colecao,falhas){
     if(resp.ok){s.fila=s.fila.filter(x=>x!==f);enviados++;}
     else falhas.push({colecao,id:f.id,status:resp.status,detalhe:"exclusão recusada"});
   }
-  itens=s.fila.filter(f=>f.colecao===colecao&&f.op!=="delete");
+  itens=s.fila.filter(f=>f.colecao===colecao&&f.op!=="delete"&&liberado(f));
   // Categorias: pai antes da subcategoria (FK pai_id).
   if(colecao==="categorias"){
     const ordem=new Map((state.categorias||[]).map((c,i)=>[c.id,c.paiId?1:0]));
@@ -1622,7 +1716,7 @@ async function syncPushColecao(colecao,falhas){
   }).filter(Boolean);
   // Item cuja entidade sumiu localmente sai da fila (nada a enviar).
   const vivos=new Set(pares.map(x=>x.f.id));
-  s.fila=s.fila.filter(f=>!(f.colecao===colecao&&f.op!=="delete"&&!vivos.has(f.id)));
+  s.fila=s.fila.filter(f=>!(f.colecao===colecao&&f.op!=="delete"&&liberado(f)&&!vivos.has(f.id)));
   for(let i=0;i<pares.length;i+=SYNC_LOTE){
     const lote=pares.slice(i,i+SYNC_LOTE);
     const erro=await syncEnviarLinhas(COLECOES_SYNC[colecao].tabela,lote.map(x=>x.linha));
@@ -1648,18 +1742,18 @@ async function syncPushColecao(colecao,falhas){
 }
 async function syncPush(){
   if(!SYNC_ATIVO)return {enviados:0,falhas:[],motivo:"desligado"};
-  const s=syncEstado(),falhas=[];let enviados=0;
+  const s=syncEstado(),falhas=[],aguardando=[];let enviados=0;
   await syncRenovarSessao(false);
   const gm=await syncGarantirPerfisEMembro();
   gm.falhas.forEach(f=>falhas.push({colecao:"membro:"+f.perfil,status:f.status,detalhe:f.etapa+" "+f.detalhe}));
   if(!gm.ok.size&&gm.falhas.length)throw new Error("membro do perfil ("+gm.falhas.length+") — "+gm.falhas[0].perfil+": HTTP "+gm.falhas[0].status+" "+gm.falhas[0].detalhe);
-  enviados+=await syncPushColecao("perfis",falhas);
+  enviados+=await syncPushColecao("perfis",falhas,aguardando);
   for(const colecao of Object.keys(COLECOES_SYNC)){
     if(colecao==="perfis")continue;
-    enviados+=await syncPushColecao(colecao,falhas);
+    enviados+=await syncPushColecao(colecao,falhas,aguardando);
   }
   syncSnapshot=syncFoto();salvar();
-  return {enviados,falhas};
+  return {enviados,falhas,aguardando};
 }
 async function syncPull(){
   if(!SYNC_ATIVO)return {aplicados:0,motivo:"desligado"};
@@ -1682,24 +1776,41 @@ async function syncPull(){
   s.ultimoPull=maior;syncSnapshot=syncFoto();salvar();render();
   return {aplicados};
 }
-async function syncAgora(){
-  if(!SYNC_ATIVO)return {ok:false,motivo:"desligado"};
-  const s=syncEstado();
-  try{
-    await syncVerificarDono();
-    const push=await syncPush();
-    await syncPull();
-    s.ultimoErro=push.falhas.length?
-      push.falhas.length+" item(ns) recusado(s): "+push.falhas[0].colecao+
-      " HTTP "+push.falhas[0].status+" "+(push.falhas[0].detalhe||""):null;
-    if(!s.fila.length)s.ultimaSync=new Date().toISOString();
-    salvar();render();
-    return {ok:!push.falhas.length,enviados:push.enviados,falhas:push.falhas,fila:s.fila.length};
-  }catch(e){
-    s.ultimoErro=e.message;salvar();render();
-    console.warn("Sincronização pendente (fila preservada):",e.message);
-    return {ok:false,erro:e.message,fila:s.fila.length};
-  }
+let syncEmAndamento=null;
+function syncAgora(){
+  if(!SYNC_ATIVO)return Promise.resolve({ok:false,motivo:"desligado"});
+  if(syncEmAndamento)return syncEmAndamento;
+  syncEmAndamento=(async()=>{
+    const s=syncEstado();
+    try{
+      await syncVerificarDono();
+      const push=await syncPush();
+      await syncPull();
+      const partes=[];
+      if(push.falhas.length)partes.push(push.falhas.length+" item(ns) recusado(s): "+
+        push.falhas[0].colecao+" HTTP "+push.falhas[0].status+" "+(push.falhas[0].detalhe||""));
+      if(push.aguardando&&push.aguardando.length){
+        const grupos={};
+        push.aguardando.forEach(a=>{
+          const k=a.perfil+"|"+a.colecao;
+          grupos[k]=grupos[k]||{perfil:a.perfil,colecao:a.colecao,qtd:0};
+          grupos[k].qtd++;
+        });
+        partes.push(Object.values(grupos).map(g=>g.qtd+" aguardando o perfil "+g.perfil+
+          " ("+g.colecao+")").join("; "));
+      }
+      s.ultimoErro=partes.length?partes.join(" • "):null;
+      if(!s.fila.length)s.ultimaSync=new Date().toISOString();
+      salvar();render();
+      return {ok:!partes.length&&!s.fila.length,enviados:push.enviados,
+        falhas:push.falhas,aguardando:push.aguardando||[],fila:s.fila.length};
+    }catch(e){
+      s.ultimoErro=e.message;salvar();render();
+      console.warn("Sincronização pendente (fila preservada):",e.message);
+      return {ok:false,erro:e.message,fila:s.fila.length};
+    }
+  })().finally(()=>{syncEmAndamento=null;});
+  return syncEmAndamento;
 }
 function syncEntrarGoogle(){
   if(!SYNC_ATIVO)return;
@@ -1817,7 +1928,7 @@ async function entradaConfirmarMigracao(){
 }
 function entradaSair(){const s=syncEstado();s.sessao=null;s.usuario=null;s.donoApp=false;s.donoUserId=null;salvar();render();}
 function viewEntrada(){
-  const fila=syncEstado().fila.length;
+  const fila=syncEstado().fila.length, filaResumo=syncResumoFila();
   const sessao=syncEstado().sessao, usuario=syncEstado().usuario;
   if(sessao&&entradaSim!=="offline")entradaSim="dentro";
   const selo=!SYNC_ATIVO?`<div class="aviso">⚠️ Falta colar a <strong>chave pública (anon/publishable)</strong> do projeto app-financas no código — sem ela o login não liga. Nenhum segredo entra no app.</div>`
@@ -1892,7 +2003,7 @@ function viewEntrada(){
     corpo=`<div class="card">
       <strong>✅ Conta conectada${usuario&&usuario.email?" — "+esc(usuario.email):""}</strong>
       <p class="muted" style="margin-top:8px">Seus perfis neste aparelho sobem para a sua conta e passam a sincronizar com seus outros aparelhos e com as pessoas convidadas.</p>
-      ${fila?`<p style="margin-top:10px">⏳ <strong>${fila} pendente${fila===1?"":"s"} ainda não sincronizado${fila===1?"":"s"}.</strong>${syncEstado().ultimoErro?`<br><span class="muted">Último erro: ${esc(syncEstado().ultimoErro)}</span>`:""}</p>`:`<p style="margin-top:10px">☁️ Sincronizado • fila vazia</p>`}
+      ${fila?`<p style="margin-top:10px">⏳ <strong>${fila} pendente${fila===1?"":"s"} ainda não sincronizado${fila===1?"":"s"}${filaResumo?" ("+esc(filaResumo)+")":""}.</strong>${syncEstado().ultimoErro?`<br><span class="muted">Último erro: ${esc(syncEstado().ultimoErro)}</span>`:""}</p>`:`<p style="margin-top:10px">☁️ Sincronizado • fila vazia</p>`}
       ${syncEstado().migracaoPendente?`<button class="btn" onclick="entradaConfirmarMigracao()">Confirmar migração e sincronizar</button>`:`<button class="btn sec" onclick="syncAgora().then(render)">Sincronizar agora</button>`}
       <button class="btn sec" onclick="entradaSair()">Sair da conta</button>
       <p class="muted" style="margin-top:10px;font-size:.85rem">Sair não apaga nada: os dados continuam neste aparelho e na sua conta.</p>
