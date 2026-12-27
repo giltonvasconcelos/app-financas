@@ -81,8 +81,8 @@ html.fonte-muito-maior .tx-menu{width:min(340px,calc(100vw - 24px))}
 .bottomnav button.ativo{color:var(--accent2);background:rgba(20,180,160,.14)}
 .fab{position:fixed;right:max(16px,calc(50% - 264px));bottom:calc(88px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:var(--accent);color:#fff;font-size:1.8rem;font-weight:700;z-index:21;box-shadow:0 8px 24px rgba(0,0,0,.45)}
 .btn{background:var(--accent);color:var(--on-accent,#fff);font-weight:700;border-radius:16px;padding:14px;width:100%;margin-top:12px}
-.btn.sec{background:var(--card2)}
-.btn.danger{background:#5a2430}
+.btn.sec{background:var(--card2);color:var(--text,#fff)}
+.btn.danger{background:#5a2430;color:#ffb3ba}
 /* Conta e sincronização — tela de entrada acolhedora (27/12/2026, aguardando aval) */
 .conta-hero{position:relative;overflow:hidden;border-radius:26px;margin-top:16px;padding:26px 22px 22px;background:linear-gradient(140deg,#0d3b4c 0%,#0f5f5c 52%,#14b4a0 115%);box-shadow:0 18px 40px rgba(0,0,0,.35)}
 .conta-hero:before{content:"";position:absolute;width:280px;height:280px;border-radius:50%;right:-110px;top:-130px;background:radial-gradient(circle,rgba(240,180,60,.55),rgba(240,180,60,0) 68%)}
@@ -773,7 +773,7 @@ async function cofreGravar(raw){
       cofreStatus={estado:"ok",em:atual.em,erro:null,hashCurto:hash.slice(0,10),contagens:atual.contagens,tamanho:raw.length};
       return atual;
     }
-    const registro={id:"atual",em:new Date().toISOString(),versao:"financas-v36-20261227",
+    const registro={id:"atual",em:new Date().toISOString(),versao:APP_VERSAO,
       hash,contagens:contagensEstado(),tamanho:raw.length,raw};
     await cofreTx("readwrite",loja=>{
       if(atual&&atual.raw)loja.put(Object.assign({},atual,{id:"anterior"}));
@@ -837,7 +837,7 @@ function registrarErroLocal(origem,erro){
   try{
     const lista=JSON.parse(localStorage.getItem(ERROS_KEY)||"[]");
     const msg=String(erro&&erro.message||erro||"erro").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,"[e-mail]").slice(0,180);
-    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v36-20261227"});
+    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v38-20261227"});
     localStorage.setItem(ERROS_KEY,JSON.stringify(lista.slice(-30)));
   }catch(e){}
 }
@@ -896,7 +896,7 @@ function limparFilaDuplicada(){
 function diagnosticoSuporte(){
   const s=syncEstado(),integ=integridadeUltima||verificarIntegridadeLocal();
   return {
-    produto:"Finanças Casa e Negócio",versao:"financas-v36-20261227",
+    produto:"Finanças Casa e Negócio",versao:"financas-v38-20261227",
     geradoEm:new Date().toISOString(),
     aparelho:{tipo:matchMedia("(pointer:coarse)").matches?"celular/tablet":"computador",
       instalado:typeof instalarJa==="function"?instalarJa():false,
@@ -942,7 +942,7 @@ function saudeAppHTML(){
   <button class="btn sec" onclick="cofreRestaurar('atual')">🛟 Restaurar cópia local</button>
   <button class="btn sec" onclick="copiarDiagnosticoSuporte()">📋 Copiar diagnóstico para suporte</button>
   <button class="btn sec" onclick="baixarDiagnosticoSuporte()">⬇️ Baixar diagnóstico (JSON)</button>
-  <p class="muted" style="margin-top:6px;font-size:.85rem">O diagnóstico leva só versão, contagens, fila, erros e estado da cópia — <strong>sem nomes, e-mails, descrições, valores, senhas ou tokens</strong>.</p></div>`;
+  <p class="muted" style="margin-top:6px;font-size:.85rem">O diagnóstico leva só versão, contagens, fila, erros e estado da cópia — <strong>sem nomes, e-mails, descrições, valores, senhas ou tokens</strong>.</p>${suporteClienteHTML()}</div>`;
 }
 
 const perfilAtivo=()=>state.perfis.find(p=>p.id===state.activeProfileId&&!p.arquivadoPerfil&&!p.arquivadoDuplicado)||state.perfis.find(p=>!p.arquivadoPerfil&&!p.arquivadoDuplicado);
@@ -3327,7 +3327,335 @@ async function aparelhoDefinirLimite(){
   }catch(e){alert("Não foi possível aplicar o limite: "+e.message);}
 }
 
-const APP_VERSAO="financas-v37-20261227";
+
+/* ---------- Painel global do administrador/dono (v38) ----------
+   Só aparece para contaDono(), mas isso é conveniência visual: cada RPC
+   administrativa confere public.app_donos no servidor. O painel trabalha
+   apenas com metadados operacionais (conta, plano, aparelhos, atividade,
+   suporte e auditoria) — nunca saldo, lançamento ou descrição de cliente.
+   Estado fica só na memória desta abertura, fora de backup/sincronização. */
+let adminEstado={carregando:false,resumo:null,suporte:null,auditoria:null,
+  detalhe:null,erro:"",busca:"",filtro:"todas",offset:0,suporteFiltro:"abertos"};
+let suporteMeus=null;
+async function supabaseRpc(nome,args){return aparelhoRpc(nome,args);}
+function adminSqlAusente(e){
+  return e&&(e.status===404||e.status===400)&&
+    /admin_|suporte_chamados|admin_auditoria|schema cache|Could not find/i.test(e.message||"");
+}
+function adminRotuloPlano(p){
+  return {dono:"👑 Dono — sem limite",gratuito:"Gratuito",familia:"Família",
+    profissional:"Profissional"}[p]||p||"Gratuito";
+}
+function adminRotuloStatusPlano(s){
+  return {teste:"em teste",ativo:"ativo",inadimplente:"inadimplente",
+    cancelado:"cancelado"}[s]||s||"em teste";
+}
+function adminRotuloSuporte(s){
+  return {aberto:"Aberto",em_atendimento:"Em atendimento",
+    aguardando_cliente:"Aguardando cliente",resolvido:"Resolvido",
+    fechado:"Fechado"}[s]||s||"Aberto";
+}
+async function adminCarregar(offset){
+  if(!contaDono())return;
+  adminEstado.carregando=true;adminEstado.erro="";
+  if(typeof offset==="number")adminEstado.offset=Math.max(0,offset);
+  render();
+  try{
+    const [resumo,suporte,auditoria]=await Promise.all([
+      supabaseRpc("admin_resumo",{p_busca:adminEstado.busca,p_filtro:adminEstado.filtro,
+        p_limite:20,p_offset:adminEstado.offset,p_versao_atual:APP_VERSAO}),
+      supabaseRpc("admin_suporte_listar",{p_status:adminEstado.suporteFiltro,p_limite:30}),
+      supabaseRpc("admin_auditoria_listar",{p_limite:30})]);
+    adminEstado.resumo=resumo;adminEstado.suporte=suporte||[];
+    adminEstado.auditoria=auditoria||[];
+  }catch(e){
+    adminEstado.erro=adminSqlAusente(e)
+      ?"O painel ainda não foi ligado no servidor (SQL guiado pendente). Rode a sessão sessao-admin-global e carregue de novo."
+      :(e.message||String(e));
+  }
+  adminEstado.carregando=false;render();
+}
+function adminBuscar(){
+  const b=document.getElementById("admin-busca"),f=document.getElementById("admin-filtro");
+  adminEstado.busca=b?b.value.trim():"";adminEstado.filtro=f?f.value:"todas";
+  adminEstado.detalhe=null;adminCarregar(0);
+}
+async function adminDetalhe(userId){
+  if(!contaDono())return;
+  adminEstado.carregando=true;adminEstado.erro="";render();
+  try{
+    adminEstado.detalhe=await supabaseRpc("admin_conta_detalhe",
+      {p_alvo:userId,p_versao_atual:APP_VERSAO,p_motivo:"suporte operacional"});
+  }catch(e){adminEstado.erro=e.message||String(e);}
+  adminEstado.carregando=false;render();
+}
+function adminMotivo(acao){
+  const m=prompt("Motivo para "+acao+" (fica na auditoria):","");
+  if(m===null)return null;
+  if(m.trim().length<3){alert("Informe um motivo com pelo menos 3 caracteres.");return null;}
+  return m.trim();
+}
+async function adminDefinirPlano(userId){
+  const plano=document.getElementById("admin-plano-"+userId).value;
+  const periodo=document.getElementById("admin-periodo-"+userId).value;
+  const extras=parseInt(document.getElementById("admin-extras-"+userId).value,10)||0;
+  const status=document.getElementById("admin-plano-status-"+userId).value;
+  const validade=document.getElementById("admin-validade-"+userId).value||null;
+  const motivo=adminMotivo("alterar o plano");if(!motivo)return;
+  if(!confirm("Alterar o plano desta conta para "+adminRotuloPlano(plano)+
+    " ("+adminRotuloStatusPlano(status)+")?"))return;
+  try{
+    await supabaseRpc("admin_definir_plano",{p_alvo:userId,p_plano:plano,
+      p_periodo:periodo,p_extras:extras,p_status:status,p_validade:validade,
+      p_motivo:motivo});
+    mostrarToast("✅ Plano atualizado e auditado.");
+    await adminCarregar(adminEstado.offset);await adminDetalhe(userId);
+  }catch(e){alert("Não foi possível alterar o plano: "+e.message);}
+}
+async function adminDefinirLimite(userId){
+  const bruto=document.getElementById("admin-limite-"+userId).value;
+  const limite=bruto===""?null:parseInt(bruto,10);
+  const motivo=adminMotivo("alterar o limite de aparelhos");if(!motivo)return;
+  try{
+    await supabaseRpc("admin_definir_limite_aparelhos",
+      {p_alvo:userId,p_limite:limite,p_motivo:motivo});
+    mostrarToast("✅ Limite de aparelhos atualizado e auditado.");
+    await adminCarregar(adminEstado.offset);await adminDetalhe(userId);
+  }catch(e){alert("Não foi possível alterar o limite: "+e.message);}
+}
+async function adminRevogarAparelho(userId,aparelhoId,nome){
+  const motivo=adminMotivo("revogar o aparelho "+nome);if(!motivo)return;
+  if(!confirm("Revogar “"+nome+"”? A sincronização desse aparelho para; "+
+    "os dados guardados nele não são apagados."))return;
+  try{
+    await supabaseRpc("admin_revogar_aparelho",
+      {p_alvo:userId,p_aparelho:aparelhoId,p_motivo:motivo});
+    mostrarToast("✅ Aparelho revogado e auditado.");
+    await adminCarregar(adminEstado.offset);await adminDetalhe(userId);
+  }catch(e){alert("Não foi possível revogar: "+e.message);}
+}
+async function adminSuporteAtualizar(id){
+  const status=document.getElementById("admin-suporte-status-"+id).value;
+  const prioridade=document.getElementById("admin-suporte-prioridade-"+id).value;
+  const resposta=document.getElementById("admin-suporte-resposta-"+id).value.trim();
+  const motivo=adminMotivo("atualizar o chamado");if(!motivo)return;
+  try{
+    await supabaseRpc("admin_suporte_atualizar",{p_id:id,p_status:status,
+      p_prioridade:prioridade,p_resposta:resposta,p_motivo:motivo});
+    mostrarToast("✅ Chamado atualizado e auditado.");
+    await adminCarregar(adminEstado.offset);
+  }catch(e){alert("Não foi possível atualizar o chamado: "+e.message);}
+}
+function adminMetrica(rotulo,valor,detalhe){
+  return `<div style="border:1px solid rgba(128,128,128,.4);border-radius:14px;padding:12px;min-width:0">
+    <div class="muted" style="font-size:.82rem">${esc(rotulo)}</div>
+    <div style="font-size:1.55rem;font-weight:800;line-height:1.15">${esc(valor)}</div>
+    ${detalhe?`<div class="muted" style="font-size:.82rem;overflow-wrap:anywhere">${esc(detalhe)}</div>`:""}</div>`;
+}
+function adminContaHTML(c){
+  const atencao=[];
+  if(c.aparelhos_bloqueados)atencao.push(c.aparelhos_bloqueados+" aparelho(s) bloqueado(s)");
+  if(c.versao_antiga)atencao.push("versão antiga");
+  if(c.suporte_aberto)atencao.push(c.suporte_aberto+" chamado(s) aberto(s)");
+  if(c.plano_status==="inadimplente")atencao.push("plano inadimplente");
+  return `<div style="border:1px solid rgba(128,128,128,.4);border-radius:14px;padding:12px;margin-top:10px">
+    <div class="row" style="align-items:flex-start;gap:8px">
+      <strong style="overflow-wrap:anywhere">${esc(c.nome||"Sem nome")}</strong>
+      <span class="badge-alerta ${atencao.length?"atencao":"ok"}" style="margin-left:auto;white-space:nowrap">${atencao.length?"⚠️ Atenção":"✅ Em dia"}</span>
+    </div>
+    <p class="muted" style="margin-top:4px;overflow-wrap:anywhere">${esc(c.email||"")}<br>
+    ${esc(adminRotuloPlano(c.plano))} · ${esc(adminRotuloStatusPlano(c.plano_status))}${c.plano_validade?" · validade "+esc(c.plano_validade):""}<br>
+    ${c.perfis_proprios||0} perfil(is) próprio(s) · ${c.perfis_membro||0} como membro · ${c.convites_pendentes||0} convite(s) pendente(s)<br>
+    ${c.aparelhos_30d||0} aparelho(s) ativo(s) em 30 dias · ${c.aparelhos_registrados||0} registrado(s)${c.limite_aparelhos?" · limite "+c.limite_aparelhos:" · sem limite"}<br>
+    Último aparelho: ${esc(aparelhoDataHora(c.ultimo_acesso_aparelho))} · versões: ${esc((c.versoes||[]).join(", ")||"—")}
+    ${atencao.length?"<br><strong style=\"color:#fff\">"+esc(atencao.join(" · "))+"</strong>":""}</p>
+    <button class="btn sec" onclick="adminDetalhe('${c.user_id}')">🔎 Ver conta, aparelhos e ações</button>
+  </div>`;
+}
+function adminDetalheHTML(){
+  const d=adminEstado.detalhe;if(!d||!d.conta)return "";
+  const c=d.conta,uid=c.user_id;
+  const opcoes=(lista,atual)=>lista.map(([v,r])=>
+    `<option value="${v}" ${String(atual)===v?"selected":""}>${r}</option>`).join("");
+  return `<div style="border:2px solid var(--accent2);border-radius:16px;padding:14px;margin-top:14px">
+    <h4 style="margin:0 0 4px;overflow-wrap:anywhere">Conta: ${esc(c.nome||"Sem nome")}</h4>
+    <p class="muted" style="overflow-wrap:anywhere">${esc(c.email||"")} · criada em ${esc(aparelhoDataHora(c.criada_em))}<br>
+    Último login: ${esc(aparelhoDataHora(c.ultimo_login))} · último aparelho: ${esc(aparelhoDataHora(c.ultimo_acesso_aparelho))}</p>
+    <h4 style="margin:14px 0 4px">Plano no servidor</h4>
+    ${c.eh_dono_app?`<p class="muted">👑 Conta dona do app: sem limite e fora da cobrança. O plano de cliente não se aplica.</p>`:`
+    <label>Plano<select id="admin-plano-${uid}">${opcoes([["gratuito","Gratuito"],["familia","Família"],["profissional","Profissional"]],c.plano)}</select></label>
+    <label>Período<select id="admin-periodo-${uid}">${opcoes([["mensal","Mensal"],["anual","Anual"]],c.plano_periodo)}</select></label>
+    <label>Status<select id="admin-plano-status-${uid}">${opcoes([["teste","Em teste"],["ativo","Ativo"],["inadimplente","Inadimplente"],["cancelado","Cancelado"]],c.plano_status)}</select></label>
+    <label>Perfis extras<input id="admin-extras-${uid}" type="number" min="0" max="90" value="${c.perfis_extras||0}"></label>
+    <label>Validade (opcional)<input id="admin-validade-${uid}" type="date" value="${esc(c.plano_validade||"")}"></label>
+    <button class="btn sec" onclick="adminDefinirPlano('${uid}')">Salvar plano com auditoria</button>`}
+    <h4 style="margin:14px 0 4px">Aparelhos desta conta</h4>
+    <label>Limite de aparelhos<select id="admin-limite-${uid}">${opcoes([["","Sem limite"],["1","1"],["2","2"],["3","3"],["4","4"],["5","5"],["10","10"],["20","20"]],c.limite_aparelhos??"")}</select></label>
+    <button class="btn sec" onclick="adminDefinirLimite('${uid}')">Aplicar limite com auditoria</button>
+    ${(d.aparelhos||[]).length?(d.aparelhos||[]).map(a=>`
+      <div style="border:1px solid rgba(128,128,128,.4);border-radius:14px;padding:12px;margin-top:10px">
+        <strong>${a.tipo==="Celular"?"📱":a.tipo==="Tablet"?"📲":"💻"} ${esc(a.nome||"Aparelho")}</strong>
+        <span class="muted"> · ${a.status==="ativo"?"✅ Liberado":a.status==="revogado"?"🚫 Revogado":"⏸️ Bloqueado pelo limite"}</span>
+        <p class="muted" style="margin-top:4px;overflow-wrap:anywhere">${esc(a.tipo||"")} · ${esc(a.sistema||"")} · ${esc(a.navegador||"")}${a.instalado?" · instalado":" · navegador"} · código ${esc(String(a.aparelho_id||"").slice(0,8))}<br>
+        Versão: ${esc(a.versao_app||"—")} · primeiro acesso: ${esc(aparelhoDataHora(a.primeiro_acesso))}<br>
+        Último acesso: ${esc(aparelhoDataHora(a.ultimo_acesso))}${a.revogado_em?" · revogado em "+esc(aparelhoDataHora(a.revogado_em)):""}</p>
+        ${a.status!=="revogado"?`<button class="btn danger" onclick="adminRevogarAparelho('${uid}','${a.aparelho_id}',${JSON.stringify(a.nome||"Aparelho")})">🚫 Revogar este aparelho</button>`:""}
+      </div>`).join(""):'<p class="muted">Nenhum aparelho registrado ainda.</p>'}
+    <h4 style="margin:14px 0 4px">Suporte recente</h4>
+    ${(d.suporte||[]).length?(d.suporte||[]).map(s=>`<p class="muted" style="overflow-wrap:anywhere">
+      <strong style="color:#fff">#${esc(String(s.id||"").slice(0,8))} ${esc(s.assunto||"")}</strong> — ${esc(adminRotuloSuporte(s.status))} · ${esc(aparelhoDataHora(s.criado_em))}</p>`).join("")
+      :'<p class="muted">Nenhum chamado desta conta.</p>'}
+    <h4 style="margin:14px 0 4px">Auditoria desta conta</h4>
+    ${(d.auditoria||[]).length?(d.auditoria||[]).map(a=>`<p class="muted" style="overflow-wrap:anywhere">
+      ${esc(aparelhoDataHora(a.criado_em))} · <strong style="color:#fff">${esc(a.acao||"")}</strong>${a.motivo?" — "+esc(a.motivo):""}</p>`).join("")
+      :'<p class="muted">Nenhuma ação administrativa registrada.</p>'}
+  </div>`;
+}
+function adminSuporteHTML(){
+  const lista=adminEstado.suporte;
+  if(!lista)return "";
+  return `<h3 style="margin:18px 0 4px">🎧 Suporte</h3>
+  <label>Mostrar<select id="admin-suporte-filtro" onchange="adminEstado.suporteFiltro=this.value;adminCarregar(adminEstado.offset)">
+    ${[["abertos","Abertos"],["aberto","Novo"],["em_atendimento","Em atendimento"],
+       ["aguardando_cliente","Aguardando cliente"],["resolvido","Resolvido"],
+       ["fechado","Fechado"],["todos","Todos"]].map(([v,r])=>
+       `<option value="${v}" ${adminEstado.suporteFiltro===v?"selected":""}>${r}</option>`).join("")}
+  </select></label>
+  ${lista.length?lista.map(s=>`<div style="border:1px solid rgba(128,128,128,.4);border-radius:14px;padding:12px;margin-top:10px">
+    <strong style="overflow-wrap:anywhere">#${esc(s.protocolo||String(s.id||"").slice(0,8))} · ${esc(s.assunto||"")}</strong>
+    <p class="muted" style="margin-top:4px;overflow-wrap:anywhere">${esc(s.nome||"")} · ${esc(s.email||"")} · ${esc(s.categoria||"")} · ${esc(adminRotuloSuporte(s.status))} · ${esc(aparelhoDataHora(s.criado_em))}</p>
+    <p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(s.mensagem||"")}</p>
+    ${s.diagnostico?`<details><summary>Diagnóstico sanitizado enviado</summary>
+      <pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.78rem">${esc(JSON.stringify(s.diagnostico,null,2))}</pre></details>`:""}
+    <label>Status<select id="admin-suporte-status-${s.id}">
+      ${[["aberto","Aberto"],["em_atendimento","Em atendimento"],["aguardando_cliente","Aguardando cliente"],["resolvido","Resolvido"],["fechado","Fechado"]]
+        .map(([v,r])=>`<option value="${v}" ${s.status===v?"selected":""}>${r}</option>`).join("")}</select></label>
+    <label>Prioridade<select id="admin-suporte-prioridade-${s.id}">
+      ${[["baixa","Baixa"],["normal","Normal"],["alta","Alta"],["urgente","Urgente"]]
+        .map(([v,r])=>`<option value="${v}" ${s.prioridade===v?"selected":""}>${r}</option>`).join("")}</select></label>
+    <label>Resposta ao cliente<textarea id="admin-suporte-resposta-${s.id}" rows="3" maxlength="3000">${esc(s.resposta_admin||"")}</textarea></label>
+    <button class="btn sec" onclick="adminSuporteAtualizar('${s.id}')">Salvar chamado com auditoria</button>
+  </div>`).join(""):'<p class="muted">Nenhum chamado neste filtro.</p>'}`;
+}
+function adminAuditoriaHTML(){
+  const lista=adminEstado.auditoria;
+  if(!lista)return "";
+  return `<h3 style="margin:18px 0 4px">🧾 Auditoria administrativa</h3>
+  ${lista.length?lista.map(a=>`<p class="muted" style="overflow-wrap:anywhere">
+    ${esc(aparelhoDataHora(a.criado_em))} · <strong style="color:#fff">${esc(a.acao||"")}</strong>
+    ${a.alvo_email?" · "+esc(a.alvo_email):""}${a.motivo?" — "+esc(a.motivo):""}</p>`).join("")
+    :'<p class="muted">Nenhuma ação administrativa registrada ainda.</p>'}`;
+}
+function adminHTML(){
+  if(!contaDono())return "";
+  const r=adminEstado.resumo,m=r&&r.metricas||{};
+  const planos=m.planos||{};
+  return `<div class="card"><h3 style="margin:0 0 4px">🛠️ Painel do administrador</h3>
+  <p class="muted" style="margin-top:6px">Contas, aparelhos, planos, atividade, suporte e auditoria do app inteiro.
+  <strong style="color:#fff">Sem saldo, lançamento, descrição, categoria, conta ou cartão de cliente.</strong>
+  Toda consulta de conta e toda alteração ficam auditadas no servidor.</p>
+  ${adminEstado.erro?`<div class="aviso">⚠️ ${esc(adminEstado.erro)}</div>`:""}
+  <button class="btn" onclick="adminCarregar(adminEstado.offset)" ${adminEstado.carregando?"disabled":""}>
+    ${adminEstado.carregando?"Carregando…":r?"🔄 Atualizar painel":"🛠️ Carregar painel do administrador"}</button>
+  ${r?`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-top:12px">
+    ${adminMetrica("Contas",m.contas||0,(m.contas_novas_30d||0)+" nova(s) em 30 dias")}
+    ${adminMetrica("Contas ativas 30d",m.contas_ativas_30d||0,"por aparelho sincronizando")}
+    ${adminMetrica("Aparelhos ativos",m.aparelhos_ativos||0,(m.aparelhos_30d||0)+" em 30 dias")}
+    ${adminMetrica("Precisam atenção",(m.aparelhos_bloqueados||0)+(m.versao_antiga||0),
+      (m.aparelhos_bloqueados||0)+" bloqueado(s) · "+(m.versao_antiga||0)+" conta(s) em versão antiga")}
+    ${adminMetrica("Perfis no servidor",m.perfis_servidor||0,(m.convites_pendentes||0)+" convite(s) pendente(s)")}
+    ${adminMetrica("Suporte aberto",m.suporte_aberto||0,"chamados aguardando ação")}
+    ${adminMetrica("Planos",(planos.familia||0)+(planos.profissional||0),
+      "pagos · "+(planos.gratuito||0)+" gratuito(s) · "+(planos.dono||0)+" dono(s)")}
+    ${adminMetrica("Aparelhos revogados",m.aparelhos_revogados||0,"histórico operacional")}
+  </div>
+  <h3 style="margin:18px 0 4px">👥 Contas</h3>
+  <label>Buscar por nome, e-mail, aparelho ou código
+    <input id="admin-busca" type="search" value="${esc(adminEstado.busca)}" placeholder="Ex.: Maria, cliente@exemplo.com, celular"></label>
+  <label>Filtro<select id="admin-filtro">
+    ${[["todas","Todas"],["ativas_30d","Ativas em 30 dias"],["sem_acesso_30d","Sem acesso há 30 dias"],
+       ["bloqueadas","Com aparelho bloqueado"],["versao_antiga","Versão antiga"],
+       ["suporte_aberto","Com suporte aberto"],["gratuito","Plano Gratuito"],
+       ["familia","Plano Família"],["profissional","Plano Profissional"],["dono","Dono do app"]]
+      .map(([v,rot])=>`<option value="${v}" ${adminEstado.filtro===v?"selected":""}>${rot}</option>`).join("")}
+  </select></label>
+  <button class="btn sec" onclick="adminBuscar()">🔎 Buscar / filtrar contas</button>
+  <p class="muted">${r.total||0} conta(s) neste recorte · mostrando ${(r.contas||[]).length}</p>
+  ${(r.contas||[]).map(adminContaHTML).join("")||'<p class="muted">Nenhuma conta neste recorte.</p>'}
+  <div class="row" style="gap:8px;margin-top:10px">
+    <button class="btn sec" style="flex:1" onclick="adminCarregar(Math.max(0,adminEstado.offset-20))" ${adminEstado.offset<=0?"disabled":""}>← Anteriores</button>
+    <button class="btn sec" style="flex:1" onclick="adminCarregar(adminEstado.offset+20)" ${(adminEstado.offset+20)>=(r.total||0)?"disabled":""}>Próximas →</button>
+  </div>
+  ${adminDetalheHTML()}
+  ${adminSuporteHTML()}
+  ${adminAuditoriaHTML()}`:""}
+  </div>`;
+}
+/* Suporte do cliente: mensagem + diagnóstico sanitizado opcional.
+   Nunca envia dados financeiros automaticamente. */
+async function enviarSuporte(){
+  const s=syncEstado();
+  if(!s.usuario||!s.usuario.id){alert("Entre na sua conta para enviar suporte.");return;}
+  const categoria=document.getElementById("suporte-categoria").value;
+  const assunto=document.getElementById("suporte-assunto").value.trim();
+  const mensagem=document.getElementById("suporte-mensagem").value.trim();
+  const incluir=document.getElementById("suporte-diagnostico").checked;
+  if(assunto.length<3||mensagem.length<3){
+    alert("Preencha assunto e mensagem do suporte.");return;}
+  if(!confirm("Enviar este chamado ao suporte?"+
+    (incluir?" O diagnóstico sanitizado (sem nomes, valores ou senhas) vai junto.":"")))return;
+  try{
+    const r=await supabaseRpc("criar_suporte",{p_categoria:categoria,
+      p_assunto:assunto,p_mensagem:mensagem,
+      p_diagnostico:incluir?diagnosticoSuporte():null});
+    mostrarToast("✅ Suporte enviado. Protocolo #"+(r.protocolo||""));
+    suporteMeus=null;await listarMeusSuportes(false);
+  }catch(e){
+    alert(adminSqlAusente(e)
+      ?"O suporte ainda não foi ligado no servidor. Copie o diagnóstico e envie pela mensagem combinada."
+      :"Não foi possível enviar o suporte: "+e.message);
+  }
+}
+async function listarMeusSuportes(avisar){
+  const s=syncEstado();
+  if(!s.usuario||!s.usuario.id){if(avisar)alert("Entre na sua conta para ver seus chamados.");return;}
+  try{
+    suporteMeus=await supabaseRpc("listar_meus_suportes",{p_limite:20});
+  }catch(e){
+    suporteMeus=[];
+    if(avisar)alert(adminSqlAusente(e)
+      ?"O suporte ainda não foi ligado no servidor."
+      :"Não foi possível carregar seus chamados: "+e.message);
+  }
+  render();
+}
+function suporteClienteHTML(){
+  const s=syncEstado(),logado=!!(s.usuario&&s.usuario.id);
+  return `<div style="border-top:1px solid rgba(128,128,128,.35);margin-top:14px;padding-top:12px">
+  <h4 style="margin:0 0 4px">🎧 Enviar suporte</h4>
+  ${logado?`<label>Categoria<select id="suporte-categoria">
+      <option value="duvida">Dúvida</option><option value="erro">Erro</option>
+      <option value="sincronizacao">Sincronização</option><option value="conta">Conta/aparelhos</option>
+      <option value="plano">Plano</option><option value="sugestao">Sugestão</option></select></label>
+    <label>Assunto<input id="suporte-assunto" maxlength="120" placeholder="Ex.: sincronização não conclui"></label>
+    <label>Mensagem<textarea id="suporte-mensagem" rows="4" maxlength="3000"
+      placeholder="Descreva o problema. Não envie senha, código de acesso nem dados de cartão."></textarea></label>
+    <label style="display:flex;gap:8px;align-items:flex-start">
+      <input id="suporte-diagnostico" type="checkbox" checked style="width:auto;margin-top:4px">
+      <span>Incluir diagnóstico sanitizado (versão, contagens, fila e erros — sem nomes, valores ou senhas)</span></label>
+    <button class="btn sec" onclick="enviarSuporte()">🎧 Enviar chamado de suporte</button>
+    <button class="btn sec" onclick="listarMeusSuportes(true)">📨 Ver meus chamados e respostas</button>
+    ${Array.isArray(suporteMeus)?(suporteMeus.length?suporteMeus.map(t=>`
+      <div style="border:1px solid rgba(128,128,128,.4);border-radius:14px;padding:12px;margin-top:10px">
+        <strong style="overflow-wrap:anywhere">#${esc(t.protocolo||String(t.id||"").slice(0,8))} · ${esc(t.assunto||"")}</strong>
+        <p class="muted" style="margin-top:4px">${esc(adminRotuloSuporte(t.status))} · ${esc(aparelhoDataHora(t.criado_em))}</p>
+        ${t.resposta_admin?`<p style="white-space:pre-wrap;overflow-wrap:anywhere"><strong>Resposta:</strong> ${esc(t.resposta_admin)}</p>`:""}
+      </div>`).join(""):'<p class="muted">Nenhum chamado enviado ainda.</p>'):""}`
+    :'<p class="muted">Entre na sua conta em Conta e sincronização para enviar suporte e acompanhar a resposta.</p>'}
+  </div>`;
+}
+
+const APP_VERSAO="financas-v38-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -4475,7 +4803,7 @@ function viewEntrada(){
       <button class="btn" onclick="simEntrada('dentro')">Simular reconectar</button>
     </div>`;
   }
-  return `${headerPerfil()}<h2>👤 Conta e sincronização</h2>${selo}${conviteBannerHTML()}${bloqueioHTML()}${!usuario?aparelhosHTML():""}${corpo}${saudeAppHTML()}
+  return `${headerPerfil()}<h2>👤 Conta e sincronização</h2>${selo}${conviteBannerHTML()}${bloqueioHTML()}${!usuario?aparelhosHTML():""}${corpo}${adminHTML()}${saudeAppHTML()}
   <div class="card"><strong>Como funciona, sem complicação</strong>
   <div class="conta-passos">
     <div class="conta-passo"><span class="n">1</span><p><strong>Entre do seu jeito.</strong> Google ou código enviado ao seu e-mail — sem criar mais uma senha.</p></div>

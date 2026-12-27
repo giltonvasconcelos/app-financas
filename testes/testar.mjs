@@ -105,6 +105,20 @@ check("robots.txt presente", existsSync(join(base, "robots.txt")));
 check("sitemap.xml presente", existsSync(join(base, "sitemap.xml")));
 check("sem rastreador de terceiros", !/gtag|google-analytics|plausible|umami|sentry/i.test(index));
 
+// 9. Painel do administrador + suporte (v38): só dono, sem finanças de cliente
+check("painel admin presente", index.includes("function adminHTML()") && index.includes("Painel do administrador"));
+check("painel só para conta dona", index.includes('function adminHTML(){\n  if(!contaDono())return "";'));
+const admin = index.slice(index.indexOf("function adminHTML()"), index.indexOf("/* Suporte do cliente"));
+check("painel sem saldo/lançamento de cliente", !/\.saldo|transacoes|\.descricao|orcamentos|cartaoNome|contaNome/i.test(admin));
+check("admin usa RPCs auditadas", ["admin_resumo","admin_conta_detalhe","admin_definir_plano",
+  "admin_definir_limite_aparelhos","admin_revogar_aparelho","admin_suporte_listar",
+  "admin_suporte_atualizar","admin_auditoria_listar"].every(r => index.includes(r)));
+check("ações admin exigem motivo", index.includes("function adminMotivo(") &&
+  (index.match(/adminMotivo\(/g) || []).length >= 5);
+check("suporte do cliente com diagnóstico sanitizado", index.includes("function enviarSuporte()") &&
+  index.includes("p_diagnostico:incluir?diagnosticoSuporte():null"));
+check("diagnóstico usa versão atual", index.includes('versao:"' + versao + '"'));
+
 console.log(`Testes: ${ok} ok, ${falhas.length} falha(s)`);
 falhas.forEach(f => console.log("  ✗ " + f));
 process.exit(falhas.length ? 1 : 0);
