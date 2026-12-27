@@ -1656,20 +1656,32 @@ function syncRemapearCategoriasOrfas(perfisOk,opcoes){
   const resultado=[], diagnosticos=[];
   // v18: item de upsert na fila sem registro neste aparelho nunca sobe
   // (entidade sumiu; a v17 retinha os 51 sem diagnóstico). Sai da fila
-  // com motivo gravado. Exclusão sem registro é tombstone: fica, nomeada.
-  const semRegistro={};
+  // com motivo gravado.
+  // v19 (captura 27/12/2026 11h11): os 51 eram EXCLUSÕES (tombstones)
+  // de categorias cujo perfil já não existe neste aparelho. A v18
+  // nomeava uma a uma (51 linhas iguais) e o push nunca as liberava,
+  // porque liberado() exigia o perfil confirmado — perfil removido
+  // nunca confirma. Agora: diagnóstico AGRUPADO por perfil e o push
+  // envia a exclusão ao servidor pelo código da categoria (a trava do
+  // servidor decide; ver syncPushColecao).
+  const semRegistro={}, tombstonesOrfaos={};
   syncEstado().fila=syncEstado().fila.filter(f=>{
     if(f.colecao!=="categorias")return true;
     const e=(state.categorias||[]).find(x=>x.id===f.id);
     if(e)return true;
     if(f.op==="delete"){
-      diagnosticos.push({qtd:1,sementes:0,destino:null,candidatos:[],
-        motivo:"exclusão aguardando o perfil "+syncNomePerfil(f.perfilId)+" — registro já não existe neste aparelho"});
+      const k=f.perfilId||"sem-perfil";
+      tombstonesOrfaos[k]=(tombstonesOrfaos[k]||0)+1;
       return true;
     }
     const k=f.perfilId||"sem-perfil";semRegistro[k]=(semRegistro[k]||0)+1;
     return false;
   });
+  Object.entries(tombstonesOrfaos).forEach(([pid,qtd])=>diagnosticos.push({
+    tipo:"exclusoes-orfas",colecao:"categorias",perfilId:pid==="sem-perfil"?null:pid,
+    qtd,restantes:qtd,aplicadas:0,jaAusentes:0,sementes:0,destino:null,candidatos:[],
+    motivo:qtd+" exclusão(ões) de categoria aguardando envio — o perfil já não existe "+
+      "neste aparelho; ao sincronizar, a exclusão vai ao servidor pelo código da categoria"}));
   Object.entries(semRegistro).forEach(([pid,qtd])=>diagnosticos.push({qtd,sementes:0,
     destino:null,candidatos:[],
     motivo:qtd+" item(ns) da fila sem registro neste aparelho ("+syncNomePerfil(pid)+
@@ -1819,10 +1831,39 @@ function syncRegistrarErro(msg){
 function syncDiagnosticoOrfasHTML(){
   const ds=syncEstado().ultimoDiagnosticoOrfas;
   if(!Array.isArray(ds)||!ds.length)return "";
-  return ds.map(d=>{
+  // Agrupa motivos iguais (diagnóstico antigo da v18 tinha 51 linhas
+  // idênticas): uma linha por motivo, com a quantidade somada.
+  const grupos=new Map();
+  ds.forEach(d=>{
+    const k=(d.tipo||"")+"|"+(d.destino||"")+"|"+d.motivo;
+    if(!grupos.has(k))grupos.set(k,Object.assign({},d));
+    else{const g=grupos.get(k);g.qtd=(g.qtd||0)+(d.qtd||0);
+      g.restantes=(g.restantes||0)+(d.restantes||0);
+      g.aplicadas=(g.aplicadas||0)+(d.aplicadas||0);
+      g.jaAusentes=(g.jaAusentes||0)+(d.jaAusentes||0);}
+  });
+  return [...grupos.values()].map(d=>{
+    if(d.tipo==="exclusoes-orfas"){
+      const restantes=d.restantes==null?d.qtd:d.restantes;
+      if(restantes>0)
+        return `<br><span class="muted">Exclusões de categorias (${restantes}): aguardando envio ao servidor — o perfil já não existe neste aparelho.</span>`;
+      return `<br><span class="muted">✅ Exclusões de categorias encerradas (${d.qtd}): `+
+        `${d.aplicadas||0} aplicada(s) no servidor, ${d.jaAusentes||0} já não existia(m) lá — nada ficou pendente delas.</span>`;
+    }
     const cand=(d.candidatos||[]).map(c=>esc(c.nome)+": "+c.sobreposicao+" já tem, "+c.refs+" referência(s)"+(c.confirmado?"":", membro não confirmado")).join(" • ");
     return `<br><span class="muted">Categorias sem perfil (${d.qtd}): ${d.destino?"→ <strong>"+esc(d.destino)+"</strong> — ":""}${esc(d.motivo)}${d.destino&&d.confirmado===false?" — aguardando confirmação de membro para subir":""}${cand?"<br>"+cand:""}</span>`;
   }).join("");
+}
+function syncAtualizarDiagnosticoExclusoes(colecao,perfilId,aplicadas,jaAusentes){
+  const ds=syncEstado().ultimoDiagnosticoOrfas;
+  if(!Array.isArray(ds))return;
+  ds.forEach(d=>{
+    if(d.tipo!=="exclusoes-orfas"||d.colecao!==colecao)return;
+    if((d.perfilId||null)!==(perfilId||null))return;
+    d.aplicadas=(d.aplicadas||0)+aplicadas;
+    d.jaAusentes=(d.jaAusentes||0)+jaAusentes;
+    d.restantes=Math.max(0,(d.restantes==null?d.qtd:d.restantes)-aplicadas-jaAusentes);
+  });
 }
 function syncMesclar(colecao,remotos){
   // LWW por atualizado_em; tombstone remoto remove local sem ressuscitar.
@@ -1929,7 +1970,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v18-20261227";
+const APP_VERSAO="financas-v19-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -1958,19 +1999,85 @@ async function syncPushColecao(colecao,falhas,aguardando){
     return colecao==="perfis"?f.id:((e&&e.perfilId)||f.perfilId);
   };
   const liberado=f=>!!syncPerfisOk&&syncPerfisOk.has(perfilDoItem(f));
-  s.fila.filter(f=>f.colecao===colecao&&!liberado(f)).forEach(f=>{
+  // v19: exclusão (tombstone) cujo perfil E registro já não existem
+  // neste aparelho não pode esperar o perfil confirmar — ele nunca
+  // confirma. Ela vai ao servidor pelo código do registro: a trava do
+  // servidor (RLS) só aplica se o registro for de um perfil da conta.
+  // Só na conta dona da fila; item de outra conta nunca é enviado nem
+  // purgado aqui. Id não-UUID nunca existiu no servidor: sai da fila.
+  const contaDaFila=f=>!f.contaId||!s.usuario||f.contaId===s.usuario.id;
+  const exclusaoOrfa=f=>f.op==="delete"&&contaDaFila(f)&&
+    !syncPerfilPorId(perfilDoItem(f))&&
+    !(state[colecao]||[]).some(x=>x.id===f.id);
+  const podeExcluir=f=>liberado(f)||exclusaoOrfa(f);
+  s.fila.filter(f=>f.colecao===colecao&&!liberado(f)&&!podeExcluir(f)).forEach(f=>{
     if(aguardando)aguardando.push({colecao,perfilId:perfilDoItem(f),perfil:syncNomePerfil(perfilDoItem(f))});
   });
-  let itens=s.fila.filter(f=>f.colecao===colecao&&liberado(f));
+  let itens=s.fila.filter(f=>f.colecao===colecao&&(liberado(f)||podeExcluir(f)));
   if(!itens.length)return 0;
-  // Exclusões via PATCH (tombstone): upsert de linha só com id quebra NOT NULL.
-  for(const f of itens.filter(x=>x.op==="delete")){
+  // Exclusões via PATCH em lote (tombstone): upsert de linha só com id
+  // quebra NOT NULL. return=representation diz quais linhas o servidor
+  // realmente excluiu; as que não voltarem são conferidas com um GET:
+  // invisível/ausente = exclusão encerrada (sai da fila); visível e não
+  // excluída = fica na fila com falha nomeada, nada é purgado no escuro.
+  const exclusoes=itens.filter(x=>x.op==="delete");
+  const semUuid=exclusoes.filter(f=>!ehUuid(f.id));
+  if(semUuid.length){
+    const fora=new Set(semUuid);
+    s.fila=s.fila.filter(x=>!fora.has(x));
+    semUuid.forEach(f=>syncAtualizarDiagnosticoExclusoes(colecao,f.perfilId||null,0,1));
+    enviados+=semUuid.length;
+  }
+  const exclusoesUuid=exclusoes.filter(f=>ehUuid(f.id));
+  for(let i=0;i<exclusoesUuid.length;i+=SYNC_LOTE){
+    const lote=exclusoesUuid.slice(i,i+SYNC_LOTE);
+    const em=lote.map(f=>f.em||"").sort().pop()||new Date().toISOString();
+    const ids=lote.map(f=>f.id);
     const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+COLECOES_SYNC[colecao].tabela+
-      "?id=eq."+encodeURIComponent(f.id),{
-      method:"PATCH",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=minimal"}),
-      body:JSON.stringify({atualizado_em:f.em,excluido_em:f.em})});
-    if(resp.ok){s.fila=s.fila.filter(x=>x!==f);enviados++;}
-    else falhas.push({colecao,id:f.id,status:resp.status,detalhe:"exclusão recusada"});
+      "?id=in.("+ids.map(encodeURIComponent).join(",")+")",{
+      method:"PATCH",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=representation"}),
+      body:JSON.stringify({atualizado_em:em,excluido_em:em})});
+    if(!resp.ok){
+      const detalhe=(await resp.text()).slice(0,180);
+      lote.forEach(f=>{f.tentativas=(f.tentativas||0)+1;f.erro="HTTP "+resp.status+" "+detalhe;});
+      falhas.push({colecao,status:resp.status,qtd:lote.length,
+        detalhe:"exclusão recusada ("+lote.length+" item(ns)): "+detalhe});
+      continue;
+    }
+    let voltaram=[];
+    try{const corpo=await resp.json();if(Array.isArray(corpo))voltaram=corpo;}catch(e){}
+    const aplicadasIds=new Set(voltaram.map(r=>r.id));
+    const aplicadas=lote.filter(f=>aplicadasIds.has(f.id));
+    if(aplicadas.length){
+      const fora=new Set(aplicadas);
+      s.fila=s.fila.filter(x=>!fora.has(x));
+      aplicadas.forEach(f=>syncAtualizarDiagnosticoExclusoes(colecao,f.perfilId||null,1,0));
+      enviados+=aplicadas.length;
+    }
+    const faltantes=lote.filter(f=>!aplicadasIds.has(f.id));
+    if(!faltantes.length)continue;
+    const conf=await fetch(SYNC_CONFIG.url+"/rest/v1/"+COLECOES_SYNC[colecao].tabela+
+      "?select=id,excluido_em&id=in.("+faltantes.map(f=>encodeURIComponent(f.id)).join(",")+")",
+      {headers:syncCabecalhos()});
+    if(!conf.ok){
+      faltantes.forEach(f=>{f.tentativas=(f.tentativas||0)+1;});
+      falhas.push({colecao,status:conf.status,qtd:faltantes.length,
+        detalhe:"não foi possível confirmar a exclusão no servidor ("+faltantes.length+" item(ns))"});
+      continue;
+    }
+    const visiveis=new Map((await conf.json()).map(r=>[r.id,r]));
+    const encerradas=faltantes.filter(f=>!visiveis.has(f.id)||visiveis.get(f.id).excluido_em);
+    const vivas=faltantes.filter(f=>visiveis.has(f.id)&&!visiveis.get(f.id).excluido_em);
+    if(encerradas.length){
+      const fora=new Set(encerradas);
+      s.fila=s.fila.filter(x=>!fora.has(x));
+      encerradas.forEach(f=>syncAtualizarDiagnosticoExclusoes(colecao,f.perfilId||null,0,1));
+      enviados+=encerradas.length;
+    }
+    vivas.forEach(f=>{f.tentativas=(f.tentativas||0)+1;
+      f.erro="exclusão não aplicada no servidor (registro ainda visível)";});
+    if(vivas.length)falhas.push({colecao,status:403,qtd:vivas.length,
+      detalhe:"exclusão não aplicada no servidor — registro ainda visível ("+vivas.length+" item(ns))"});
   }
   itens=s.fila.filter(f=>f.colecao===colecao&&f.op!=="delete"&&liberado(f));
   // Categorias: pai antes da subcategoria (FK pai_id).
