@@ -1402,7 +1402,7 @@ function migrarIdsParaUuid(){
 }
 function syncBootstrap(){
   const remapeados=migrarIdsParaUuid(), agora=new Date().toISOString();
-  Object.keys(COLECOES_SYNC).forEach(c=>(state[c]||[]).forEach(e=>{
+  Object.keys(COLECOES_SYNC).forEach(c=>(state[c]||[]).filter(e=>!e.exemplo).forEach(e=>{
     if(!e.atualizadoEm)e.atualizadoEm=agora;
     syncEnfileirar(c,e.id,"upsert",e.perfilId||e.id);
   }));
@@ -1492,22 +1492,35 @@ async function syncRenovarSessao(forcar){
   if(sessao.user)s.usuario={id:sessao.user.id,email:sessao.user.email};
   return true;
 }
-async function syncGarantirMembro(){
-  // RLS das tabelas de dados exige linha em perfil_membros (pode_editar).
-  // Sem isto, o perfil sobe e todo o resto volta 403 — fila travada.
-  const s=syncEstado();
-  if(!s.usuario||!s.usuario.id)return;
-  const linhas=(state.perfis||[]).map(pf=>({perfil_id:pf.id,user_id:s.usuario.id,papel:"dono"}));
-  if(!linhas.length)return;
-  // ignore-duplicates (ON CONFLICT DO NOTHING): merge-duplicates vira
-  // INSERT..ON CONFLICT DO UPDATE e o Postgres exige a política de UPDATE
-  // ("dono gerencia" = eh_dono), que é falsa antes da 1ª linha existir —
-  // círculo fechado, 403/42501 mesmo com a política de INSERT correta.
-  const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/perfil_membros",{
-    method:"POST",
-    headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=ignore-duplicates,return=minimal"}),
-    body:JSON.stringify(linhas)});
-  if(!resp.ok)throw new Error("membro do perfil: HTTP "+resp.status+" "+(await resp.text()).slice(0,180));
+let syncPerfisOk=null;
+async function syncGarantirPerfisEMembro(){
+  // Quebra o círculo: 1) perfil existe no servidor (insert ignore, um por
+  // vez) 2) membro dono via RPC security definer (fallback insert direto)
+  // 3) só então updates/dados. Um perfil ruim não derruba os outros nem
+  // os dados do perfil bom (lote atômico era a causa do 403 persistente:
+  // 2 perfis locais, 1 no servidor, lote inteiro recusado).
+  const s=syncEstado(), ok=new Set(), falhas=[];
+  if(!s.usuario||!s.usuario.id)return {ok,falhas};
+  const perfis=(state.perfis||[]).filter(pf=>!pf.exemplo&&ehUuid(pf.id));
+  for(const pf of perfis){
+    let resp=await fetch(SYNC_CONFIG.url+"/rest/v1/perfis_financeiros",{
+      method:"POST",
+      headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=ignore-duplicates,return=minimal"}),
+      body:JSON.stringify([syncParaRemoto("perfis",pf)])});
+    if(!resp.ok){falhas.push({perfil:pf.nome||pf.id,etapa:"perfil",status:resp.status,detalhe:(await resp.text()).slice(0,140)});continue;}
+    resp=await fetch(SYNC_CONFIG.url+"/rest/v1/rpc/garantir_membro_dono",{
+      method:"POST",headers:syncCabecalhos(),body:JSON.stringify({p_perfil:pf.id})});
+    if(!resp.ok){ // RPC ausente (404) ou recusada: insert direto ignore
+      const r2=await fetch(SYNC_CONFIG.url+"/rest/v1/perfil_membros",{
+        method:"POST",
+        headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=ignore-duplicates,return=minimal"}),
+        body:JSON.stringify([{perfil_id:pf.id,user_id:s.usuario.id,papel:"dono"}])});
+      if(!r2.ok){falhas.push({perfil:pf.nome||pf.id,etapa:"membro",status:r2.status,detalhe:(await r2.text()).slice(0,140)});continue;}
+    }
+    ok.add(pf.id);
+  }
+  syncPerfisOk=ok;
+  return {ok,falhas};
 }
 async function syncVerificarDono(){
   // Lê a marca de dono do app (public.app_donos). RLS só deixa ler a
@@ -1531,6 +1544,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
+const APP_VERSAO="financas-v11-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -1542,7 +1556,12 @@ async function syncEnviarLinhas(tabela,linhas){
 }
 async function syncPushColecao(colecao,falhas){
   const s=syncEstado();let enviados=0;
-  let itens=s.fila.filter(f=>f.colecao===colecao);
+  // Exemplo nunca sincroniza; dado de perfil sem membro confirmado espera
+  // na fila sem derrubar o lote dos perfis bons.
+  const exIds=new Set((state[colecao]||[]).filter(e=>e.exemplo).map(e=>e.id));
+  s.fila=s.fila.filter(f=>!(f.colecao===colecao&&exIds.has(f.id)));
+  let itens=s.fila.filter(f=>f.colecao===colecao&&
+    (colecao==="perfis"||!syncPerfisOk||!f.perfilId||syncPerfisOk.has(f.perfilId)));
   if(!itens.length)return 0;
   // Exclusões via PATCH (tombstone): upsert de linha só com id quebra NOT NULL.
   for(const f of itens.filter(x=>x.op==="delete")){
@@ -1593,8 +1612,10 @@ async function syncPush(){
   if(!SYNC_ATIVO)return {enviados:0,falhas:[],motivo:"desligado"};
   const s=syncEstado(),falhas=[];let enviados=0;
   await syncRenovarSessao(false);
+  const gm=await syncGarantirPerfisEMembro();
+  gm.falhas.forEach(f=>falhas.push({colecao:"membro:"+f.perfil,status:f.status,detalhe:f.etapa+" "+f.detalhe}));
+  if(!gm.ok.size&&gm.falhas.length)throw new Error("membro do perfil ("+gm.falhas.length+") — "+gm.falhas[0].perfil+": HTTP "+gm.falhas[0].status+" "+gm.falhas[0].detalhe);
   enviados+=await syncPushColecao("perfis",falhas);
-  await syncGarantirMembro();
   for(const colecao of Object.keys(COLECOES_SYNC)){
     if(colecao==="perfis")continue;
     enviados+=await syncPushColecao(colecao,falhas);
@@ -1722,6 +1743,13 @@ function syncCapturarSessao(){
 }
 if(typeof window!=="undefined"){
   window.addEventListener("online",()=>{if(SYNC_ATIVO)syncAgora();});
+  document.addEventListener("visibilitychange",()=>{
+    if(document.visibilityState==="visible"&&SYNC_ATIVO&&syncEstado().sessao&&syncEstado().migracaoConfirmada)syncAgora();
+  });
+  setInterval(()=>{
+    const s=syncEstado();
+    if(SYNC_ATIVO&&navigator.onLine&&s.sessao&&s.migracaoConfirmada&&s.fila.length)syncAgora();
+  },60000);
 }
 
 /* ---------- Conta e sincronização ---------- */
@@ -1830,6 +1858,7 @@ function viewEntrada(){
       ${syncEstado().migracaoPendente?`<button class="btn" onclick="entradaConfirmarMigracao()">Confirmar migração e sincronizar</button>`:`<button class="btn sec" onclick="syncAgora().then(render)">Sincronizar agora</button>`}
       <button class="btn sec" onclick="entradaSair()">Sair da conta</button>
       <p class="muted" style="margin-top:10px;font-size:.85rem">Sair não apaga nada: os dados continuam neste aparelho e na sua conta.</p>
+      <p class="muted" style="margin-top:4px;font-size:.75rem">Versão do app: ${APP_VERSAO}</p>
     </div>`;
   }else{
     corpo=`<div class="card">
