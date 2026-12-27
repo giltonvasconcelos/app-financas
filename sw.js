@@ -3,7 +3,7 @@
    versão nova; cache só entra se estiver offline). Estáticos (ícones,
    manifest) são cache-first. Ao ativar versão nova, caches antigos somem
    e a página recarrega uma vez (ver registro no index.html). */
-const CACHE = "financas-v25-20261227";
+const CACHE = "financas-v26-20261227";
 const ESTATICOS = [
   "./manifest.webmanifest",
   "./icons/icon.svg",
