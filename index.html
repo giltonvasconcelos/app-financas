@@ -1443,7 +1443,7 @@ function syncResumoFila(){
 }
 function syncNomePerfil(id){
   const pf=syncPerfilPorId(id);
-  return pf?(pf.nome||pf.id):"perfil não encontrado neste aparelho";
+  return pf?(pf.nome||pf.id):"perfil removido neste aparelho";
 }
 let syncSnapshot=null;
 function syncFoto(){
@@ -1556,6 +1556,74 @@ function syncAdotarPerfilRemoto(r){
   s.excluidos.forEach(f=>{if(f.id===velho)f.id=novo;if(f.perfilId===velho)f.perfilId=novo;});
   return true;
 }
+function syncRemapearCategoriasOrfas(perfisOk){
+  // Categorias-semente (modelo Enxuto) podem ficar com perfilId de um
+  // perfil que não existe mais neste aparelho (ex.: perfil recriado/
+  // adotado com outro id): a fila retém as 51 "aguardando" para sempre.
+  // Remapeia para o perfil real de destino SÓ quando ele é inequívoco:
+  // exatamente um perfil real confirmado no servidor que ainda não tem
+  // esse conjunto de categorias. Se o destino já tiver categoria igual
+  // (nome+tipo+pai), mescla nela em vez de duplicar. Ambíguo: não mexe,
+  // o item continua aguardando nomeado. Só categorias-semente: dado
+  // órfão de outra coleção nunca é movido em silêncio.
+  const norm=v=>String(v||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const nomesSemente=new Set();
+  CATS_ENXUTO.forEach(([nome,tipo,subs])=>{nomesSemente.add(norm(nome)+"|"+tipo);
+    subs.forEach(sub=>nomesSemente.add(norm(sub)+"|"+tipo));});
+  const grupos={};
+  (state.categorias||[]).filter(c=>!c.exemplo&&c.perfilId&&!syncPerfilPorId(c.perfilId))
+    .forEach(c=>{(grupos[c.perfilId]=grupos[c.perfilId]||[]).push(c);});
+  const resultado=[];
+  Object.entries(grupos).forEach(([orfaId,grupo])=>{
+    const sementes=grupo.filter(c=>nomesSemente.has(norm(c.nome)+"|"+c.tipo)).length;
+    if(sementes<Math.ceil(grupo.length*0.8))return; // não é conjunto-semente
+    const candidatos=(state.perfis||[]).filter(pf=>syncPerfilReal(pf)&&ehUuid(pf.id)
+      &&(!perfisOk||perfisOk.has(pf.id))).map(pf=>{
+      const doDestino=new Set((state.categorias||[]).filter(c=>c.perfilId===pf.id)
+        .map(c=>norm(c.nome)+"|"+c.tipo));
+      const sobreposicao=grupo.filter(c=>doDestino.has(norm(c.nome)+"|"+c.tipo)).length;
+      return {pf,sobreposicao};
+    }).filter(x=>x.sobreposicao<=2);
+    if(candidatos.length!==1)return; // ambíguo ou nenhum: não remapeia
+    const destino=candidatos[0].pf, s=syncEstado(), agora=new Date().toISOString();
+    const mapa={}, mescladas=[];
+    const ordenado=grupo.slice().sort((a,b)=>(a.paiId?1:0)-(b.paiId?1:0));
+    ordenado.forEach(c=>{
+      const paiFinal=c.paiId?(mapa[c.paiId]||null):null;
+      const existente=(state.categorias||[]).find(x=>x.perfilId===destino.id&&x.id!==c.id
+        &&norm(x.nome)===norm(c.nome)&&x.tipo===c.tipo&&(x.paiId||null)===paiFinal);
+      if(existente){mapa[c.id]=existente.id;mescladas.push(c.id);return;}
+      mapa[c.id]=c.id;
+      c.perfilId=destino.id;c.paiId=paiFinal;c.atualizadoEm=agora;
+      syncEnfileirar("categorias",c.id,"upsert",destino.id);
+    });
+    if(mescladas.length){
+      const troca=id=>mapa[id]&&mapa[id]!==id?mapa[id]:id;
+      (state.transacoes||[]).forEach(t=>{
+        let mexeu=false;
+        if(t.categoriaId&&troca(t.categoriaId)!==t.categoriaId){t.categoriaId=troca(t.categoriaId);mexeu=true;}
+        (t.rateio||[]).forEach(r=>{if(r.categoriaId&&troca(r.categoriaId)!==r.categoriaId){r.categoriaId=troca(r.categoriaId);mexeu=true;}});
+        if(mexeu&&!t.exemplo&&syncPerfilReal(syncPerfilPorId(t.perfilId)))
+          syncEnfileirar("transacoes",t.id,"upsert",t.perfilId);
+      });
+      (state.orcamentos||[]).forEach(o=>{
+        let mexeu=false;
+        if(o.categoriaId&&troca(o.categoriaId)!==o.categoriaId){o.categoriaId=troca(o.categoriaId);mexeu=true;}
+        if(o.subcategoriaId&&troca(o.subcategoriaId)!==o.subcategoriaId){o.subcategoriaId=troca(o.subcategoriaId);mexeu=true;}
+        if(mexeu&&syncPerfilReal(syncPerfilPorId(o.perfilId)))
+          syncEnfileirar("orcamentos",o.id,"upsert",o.perfilId);
+      });
+      const fora=new Set(mescladas);
+      state.categorias=state.categorias.filter(c=>!fora.has(c.id));
+      s.fila=s.fila.filter(f=>!(f.colecao==="categorias"&&fora.has(f.id)));
+    }
+    s.fila.forEach(f=>{if(f.perfilId===orfaId&&mapa[f.id])f.perfilId=destino.id;});
+    const remapeadas=grupo.length-mescladas.length;
+    s.ultimoRemapeamentoOrfao={em:agora,para:destino.nome||destino.id,remapeadas,mescladas:mescladas.length};
+    resultado.push({de:orfaId,para:destino.id,paraNome:destino.nome,remapeadas,mescladas:mescladas.length});
+  });
+  return resultado;
+}
 function syncMesclar(colecao,remotos){
   // LWW por atualizado_em; tombstone remoto remove local sem ressuscitar.
   let aplicados=0;
@@ -1661,7 +1729,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v15-20261227";
+const APP_VERSAO="financas-v16-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -1747,6 +1815,9 @@ async function syncPush(){
   const gm=await syncGarantirPerfisEMembro();
   gm.falhas.forEach(f=>falhas.push({colecao:"membro:"+f.perfil,status:f.status,detalhe:f.etapa+" "+f.detalhe}));
   if(!gm.ok.size&&gm.falhas.length)throw new Error("membro do perfil ("+gm.falhas.length+") — "+gm.falhas[0].perfil+": HTTP "+gm.falhas[0].status+" "+gm.falhas[0].detalhe);
+  // Categorias-semente órfãs vão para o perfil real inequívoco (v16)
+  // antes do push, para subirem na mesma rodada sem duplicar.
+  syncRemapearCategoriasOrfas(gm.ok);
   enviados+=await syncPushColecao("perfis",falhas,aguardando);
   for(const colecao of Object.keys(COLECOES_SYNC)){
     if(colecao==="perfis")continue;
