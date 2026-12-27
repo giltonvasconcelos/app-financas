@@ -659,10 +659,257 @@ function normalizar(s){
   return s;
 }
 function carregar(){
-  try{const raw=localStorage.getItem(KEY);if(raw){const s=normalizar(JSON.parse(raw));localStorage.setItem(KEY,JSON.stringify(s));return s;}}catch(e){}
-  const s=seed();localStorage.setItem(KEY,JSON.stringify(s));return s;
+  try{const raw=localStorage.getItem(KEY);
+    if(raw){const s=normalizar(JSON.parse(raw));localStorage.setItem(KEY,JSON.stringify(s));return s;}
+    window.__financasLocalProblema="ausente";
+  }catch(e){window.__financasLocalProblema="corrompido";}
+  const s=seed();try{localStorage.setItem(KEY,JSON.stringify(s));}catch(e){}
+  return s;
 }
-function salvar(){if(SYNC_ATIVO)syncObservar();localStorage.setItem(KEY,JSON.stringify(state));}
+function salvar(){
+  if(SYNC_ATIVO)syncObservar();
+  const raw=JSON.stringify(state);
+  try{localStorage.setItem(KEY,raw);window.__financasLocalProblema=null;}
+  catch(e){
+    // Quota/privado: não derruba a ação do usuário; o cofre IndexedDB
+    // (abaixo) guarda a cópia e a tela Conta mostra o alerta.
+    window.__financasLocalProblema="quota";
+    if(typeof registrarErroLocal==="function")registrarErroLocal("salvar-local",e);
+  }
+  if(typeof cofreAgendar==="function")cofreAgendar(raw);
+}
+/* ---------- Saúde do app: cofre IndexedDB, integridade e suporte (v35) ----------
+   Correção dos itens de nota baixa da auditoria v34 sem trocar o motor:
+   localStorage continua a fonte imediata (migração total é fase 2, com
+   piloto), mas toda gravação ganha cópia verificada em IndexedDB
+   (atual + anterior, com hash e contagens). Se o armazenamento local
+   sumir/corromper, o app oferece restaurar a cópia — nunca em silêncio.
+   Diagnóstico de suporte é sanitizado: sem nomes, e-mails, descrições,
+   valores ou tokens. */
+const COFRE_DB="financasCasaNegocioCofreV1",ERROS_KEY="financasErrosLocaisV1";
+let cofreTimer=null,cofreStatus={estado:"verificando",em:null,erro:null,hashCurto:null,contagens:null,tamanho:0};
+let integridadeUltima=null;
+function contagensEstado(st){
+  st=st||state;const c={};
+  ["perfis","contas","cartoes","categorias","transacoes","orcamentos","metas"].forEach(k=>c[k]=Array.isArray(st[k])?st[k].length:0);
+  c.fila=st.sync&&Array.isArray(st.sync.fila)?st.sync.fila.length:0;
+  return c;
+}
+async function hashTexto(txt){
+  try{
+    if(crypto&&crypto.subtle){
+      const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(txt));
+      return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+    }
+  }catch(e){}
+  let h1=0x811c9dc5,h2=0x01000193;
+  for(let i=0;i<txt.length;i++){h1=Math.imul(h1^txt.charCodeAt(i),0x01000193)>>>0;h2=Math.imul(h2+txt.charCodeAt(i),31)>>>0;}
+  return "fnv"+h1.toString(16).padStart(8,"0")+h2.toString(16).padStart(8,"0");
+}
+function cofreAbrir(){
+  return new Promise((resolve,reject)=>{
+    if(!window.indexedDB)return reject(new Error("IndexedDB indisponível neste navegador"));
+    const req=indexedDB.open(COFRE_DB,1);
+    req.onupgradeneeded=()=>{req.result.createObjectStore("copias",{keyPath:"id"});};
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error||new Error("falha ao abrir o cofre local"));
+  });
+}
+function cofreTx(modo,fn){
+  return cofreAbrir().then(db=>new Promise((resolve,reject)=>{
+    const tx=db.transaction("copias",modo),loja=tx.objectStore("copias");
+    let resultado;try{resultado=fn(loja);}catch(e){reject(e);return;}
+    tx.oncomplete=()=>{db.close();resolve(resultado&&resultado.result!==undefined?resultado.result:resultado);};
+    tx.onerror=()=>{db.close();reject(tx.error||new Error("falha no cofre local"));};
+    tx.onabort=()=>{db.close();reject(tx.error||new Error("cofre local interrompido"));};
+  }));
+}
+const cofreLer=id=>cofreTx("readonly",loja=>loja.get(id));
+function cofreAgendar(raw){
+  if(cofreTimer)clearTimeout(cofreTimer);
+  cofreTimer=setTimeout(()=>{cofreGravar(raw).catch(()=>{});},700);
+}
+async function cofreGravar(raw){
+  raw=raw||JSON.stringify(state);
+  try{
+    const hash=await hashTexto(raw);
+    const atual=await cofreLer("atual").catch(()=>null);
+    if(atual&&atual.hash===hash){
+      cofreStatus={estado:"ok",em:atual.em,erro:null,hashCurto:hash.slice(0,10),contagens:atual.contagens,tamanho:raw.length};
+      return atual;
+    }
+    const registro={id:"atual",em:new Date().toISOString(),versao:"financas-v35-20261227",
+      hash,contagens:contagensEstado(),tamanho:raw.length,raw};
+    await cofreTx("readwrite",loja=>{
+      if(atual&&atual.raw)loja.put(Object.assign({},atual,{id:"anterior"}));
+      loja.put(registro);
+    });
+    cofreStatus={estado:"ok",em:registro.em,erro:null,hashCurto:hash.slice(0,10),contagens:registro.contagens,tamanho:raw.length};
+    return registro;
+  }catch(e){
+    cofreStatus={estado:"erro",em:cofreStatus.em,erro:String(e&&e.message||e).slice(0,160),
+      hashCurto:cofreStatus.hashCurto,contagens:cofreStatus.contagens,tamanho:raw.length};
+    registrarErroLocal("cofre-indexeddb",e);
+    throw e;
+  }
+}
+async function cofreVerificarAbertura(){
+  try{
+    const atual=await cofreLer("atual");
+    if(!atual||!atual.raw){
+      cofreStatus={estado:"vazio",em:null,erro:null,hashCurto:null,contagens:null,tamanho:0};
+      cofreAgendar(JSON.stringify(state));
+      return null;
+    }
+    const hashLocal=await hashTexto(localStorage.getItem(KEY)||"");
+    const igual=hashLocal===atual.hash;
+    cofreStatus={estado:igual?"ok":"divergente",em:atual.em,erro:null,
+      hashCurto:String(atual.hash||"").slice(0,10),contagens:atual.contagens,tamanho:atual.tamanho||atual.raw.length};
+    const localSoExemplo=!!state.temExemplos||!!state.onboardingPendente;
+    const copiaReal=atual.contagens&&(atual.contagens.transacoes>7||atual.contagens.perfis>0&&!localSoExemplo);
+    if((window.__financasLocalProblema||localSoExemplo)&&copiaReal&&!igual&&!bloqueioEstaBloqueado()){
+      abrirModal(`<h2>🛟 Encontramos uma cópia guardada neste aparelho</h2>
+      <p class="muted">O armazenamento principal estava ${window.__financasLocalProblema==="corrompido"?"ilegível":"vazio"}, mas o cofre local tem uma cópia de <strong style="color:#fff">${esc(new Date(atual.em).toLocaleString("pt-BR"))}</strong> com ${atual.contagens.transacoes.toLocaleString("pt-BR")} lançamento(s) e ${atual.contagens.perfis} perfil(is).</p>
+      <p class="muted">Nada foi restaurado ainda. Restaurar substitui os dados atuais deste aparelho pelos da cópia; o servidor e outros aparelhos não são apagados.</p>
+      <button class="btn" onclick="cofreRestaurar('atual')">🛟 Restaurar a cópia guardada</button>
+      <button class="btn sec" onclick="fecharModal()">Agora não — manter como está</button>`);
+    }else if(!igual){
+      // Local é a fonte imediata: atualiza o cofre, sem sobrescrever o local.
+      cofreAgendar(JSON.stringify(state));
+    }
+    if(view==="entrada")render();
+    return atual;
+  }catch(e){
+    cofreStatus={estado:"erro",em:null,erro:String(e&&e.message||e).slice(0,160),hashCurto:null,contagens:null,tamanho:0};
+    return null;
+  }
+}
+async function cofreRestaurar(id){
+  try{
+    const copia=await cofreLer(id||"atual");
+    if(!copia||!copia.raw)return alert("Nenhuma cópia encontrada no cofre deste aparelho.");
+    const hash=await hashTexto(copia.raw);
+    if(hash!==copia.hash)return alert("A cópia guardada não passou na conferência de integridade (hash). Nada foi restaurado — use o backup JSON ou a sincronização.");
+    if(!confirm("Restaurar a cópia de "+new Date(copia.em).toLocaleString("pt-BR")+" ("+copia.contagens.transacoes+" lançamentos)?\n\nOs dados atuais deste aparelho serão substituídos. Um backup do estado atual será baixado antes."))return;
+    try{exportarBackup();}catch(e){}
+    state=normalizar(JSON.parse(copia.raw));
+    syncSnapshot=typeof syncFoto==="function"?syncFoto():null;
+    salvar();fecharModal();view="resumo";render();
+    alert("✅ Cópia restaurada e conferida. Confira saldo e, se usa conta, sincronize em Conta e sincronização.");
+  }catch(e){alert("Não foi possível restaurar a cópia: "+e.message);}
+}
+function registrarErroLocal(origem,erro){
+  try{
+    const lista=JSON.parse(localStorage.getItem(ERROS_KEY)||"[]");
+    const msg=String(erro&&erro.message||erro||"erro").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,"[e-mail]").slice(0,180);
+    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v35-20261227"});
+    localStorage.setItem(ERROS_KEY,JSON.stringify(lista.slice(-30)));
+  }catch(e){}
+}
+function errosLocais(){
+  try{const l=JSON.parse(localStorage.getItem(ERROS_KEY)||"[]");return Array.isArray(l)?l:[];}catch(e){return[];}
+}
+if(typeof window!=="undefined"){
+  window.addEventListener("error",e=>registrarErroLocal("tela",e.message||"erro de tela"));
+  window.addEventListener("unhandledrejection",e=>registrarErroLocal("promessa",e.reason&&e.reason.message||e.reason));
+  window.addEventListener("pagehide",()=>{try{cofreGravar(JSON.stringify(state)).catch(()=>{});}catch(e){}});
+}
+function verificarIntegridadeLocal(){
+  const problemas=[],avisos=[];
+  const colecoes=["perfis","contas","cartoes","categorias","transacoes","orcamentos","metas"];
+  const ids={};
+  colecoes.forEach(c=>{
+    ids[c]=new Set();const vistos=new Set();
+    (state[c]||[]).forEach(e=>{
+      if(!e||!e.id){problemas.push(c+": registro sem id");return;}
+      if(vistos.has(e.id))problemas.push(c+": id duplicado");
+      vistos.add(e.id);ids[c].add(e.id);
+    });
+  });
+  const perfilIds=ids.perfis;
+  ["contas","cartoes","categorias","transacoes","orcamentos","metas"].forEach(c=>{
+    (state[c]||[]).forEach(e=>{if(e.perfilId&&!perfilIds.has(e.perfilId))avisos.push(c+": registro de perfil ausente neste aparelho");});
+  });
+  (state.transacoes||[]).forEach(t=>{
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(t.data||""))problemas.push("transacoes: data inválida");
+    if(!Number.isFinite(Number(t.valor)))problemas.push("transacoes: valor inválido");
+    if(t.contaId&&!ids.contas.has(t.contaId))avisos.push("transacoes: conta ausente neste aparelho");
+    if(t.cartaoId&&!ids.cartoes.has(t.cartaoId))avisos.push("transacoes: cartão ausente neste aparelho");
+    if(t.categoriaId&&!ids.categorias.has(t.categoriaId))avisos.push("transacoes: categoria ausente neste aparelho");
+  });
+  const fila=syncEstado().fila,chaves=new Set();let filaDuplicada=0;
+  fila.forEach(f=>{
+    const k=[f.colecao,f.id,f.op,f.contaId||""].join("|");
+    if(chaves.has(k))filaDuplicada++;chaves.add(k);
+  });
+  if(filaDuplicada)avisos.push("fila: "+filaDuplicada+" pedido(s) duplicado(s) (inofensivo, pode limpar)");
+  const resumir=lista=>{const m={};lista.forEach(x=>m[x]=(m[x]||0)+1);
+    return Object.entries(m).map(([k,v])=>({item:k,qtd:v}));};
+  integridadeUltima={em:new Date().toISOString(),contagens:contagensEstado(),
+    problemas:resumir(problemas),avisos:resumir(avisos),filaDuplicada};
+  return integridadeUltima;
+}
+function limparFilaDuplicada(){
+  const s=syncEstado(),vistos=new Set(),antes=s.fila.length;
+  s.fila=s.fila.filter(f=>{
+    const k=[f.colecao,f.id,f.op,f.contaId||""].join("|");
+    if(vistos.has(k))return false;vistos.add(k);return true;
+  });
+  salvar();verificarIntegridadeLocal();render();
+  mostrarToast(antes>s.fila.length?("✅ "+(antes-s.fila.length)+" pedido(s) duplicado(s) removido(s) da fila. Nenhum dado foi apagado."):"Fila sem duplicados.");
+}
+function diagnosticoSuporte(){
+  const s=syncEstado(),integ=integridadeUltima||verificarIntegridadeLocal();
+  return {
+    produto:"Finanças Casa e Negócio",versao:"financas-v35-20261227",
+    geradoEm:new Date().toISOString(),
+    aparelho:{tipo:matchMedia("(pointer:coarse)").matches?"celular/tablet":"computador",
+      instalado:typeof instalarJa==="function"?instalarJa():false,
+      online:navigator.onLine,idioma:navigator.language||null},
+    conta:{conectada:!!s.usuario,sincronizacaoPossivel:typeof syncPodeSincronizar==="function"?syncPodeSincronizar():false,
+      trocaContaPendente:!!s.trocaContaPendente,migracaoPendente:!!s.migracaoPendente},
+    contagens:contagensEstado(),
+    fila:{total:s.fila.length,ativa:syncFilaAtiva().length,pausada:syncFilaPausada().length},
+    sincronizacao:{ultima:s.ultimaSync||null,ultimaTentativa:s.ultimaTentativaSync||null,
+      ultimoErro:s.ultimoErro?String(s.ultimoErro).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,"[e-mail]").slice(0,220):null,
+      ultimoErroVersao:s.ultimoErroVersao||null},
+    cofreLocal:{estado:cofreStatus.estado,em:cofreStatus.em,erro:cofreStatus.erro,tamanho:cofreStatus.tamanho},
+    armazenamentoLocal:window.__financasLocalProblema||"ok",
+    integridade:{problemas:integ.problemas,avisos:integ.avisos},
+    errosRecentes:errosLocais().slice(-10)
+  };
+}
+async function copiarDiagnosticoSuporte(){
+  const texto=JSON.stringify(diagnosticoSuporte(),null,2);
+  try{await navigator.clipboard.writeText(texto);mostrarToast("✅ Diagnóstico copiado — sem nomes, valores ou senhas. Cole na mensagem de suporte.");}
+  catch(e){baixarArquivo("diagnostico-financas.json",texto,"application/json");}
+}
+function baixarDiagnosticoSuporte(){
+  baixarArquivo("diagnostico-financas.json",JSON.stringify(diagnosticoSuporte(),null,2),"application/json");
+}
+function saudeAppHTML(){
+  const c=cofreStatus,integ=integridadeUltima;
+  const cofreTxt=c.estado==="ok"?`✅ Cópia verificada em IndexedDB${c.em?" em "+esc(new Date(c.em).toLocaleString("pt-BR")):""}${c.contagens?" — "+c.contagens.transacoes.toLocaleString("pt-BR")+" lançamento(s)":""}.`
+    :c.estado==="divergente"?"⏳ Cópia local sendo atualizada (o aparelho é a fonte imediata)."
+    :c.estado==="erro"?`⚠️ Cofre local indisponível: ${esc(c.erro||"erro")}. O app continua no armazenamento principal; exporte backup.`
+    :"⏳ Verificando a cópia local…";
+  const integTxt=!integ?"Ainda não conferida nesta abertura."
+    :integ.problemas.length?`⚠️ ${integ.problemas.reduce((a,x)=>a+x.qtd,0)} problema(s): ${integ.problemas.map(x=>esc(x.item)+" ("+x.qtd+")").join("; ")}.`
+    :integ.avisos.length?`✅ Sem problema grave. Avisos: ${integ.avisos.map(x=>esc(x.item)+" ("+x.qtd+")").join("; ")}.`
+    :"✅ Nenhum problema encontrado: ids, referências, datas, valores e fila conferidos.";
+  return `<div class="card"><h3 style="margin:0 0 4px">🩺 Saúde do app e suporte</h3>
+  <p class="muted" style="margin-top:6px"><strong style="color:#fff">Cofre deste aparelho:</strong> ${cofreTxt}</p>
+  <p class="muted" style="margin-top:6px"><strong style="color:#fff">Integridade dos dados:</strong> ${integTxt}</p>
+  ${window.__financasLocalProblema?`<div class="aviso">⚠️ Armazenamento principal: ${esc(window.__financasLocalProblema)}. Não limpe o navegador; exporte backup e use o diagnóstico abaixo.</div>`:""}
+  <button class="btn sec" onclick="verificarIntegridadeLocal();render()">🔎 Conferir integridade agora</button>
+  ${integ&&integ.filaDuplicada?`<button class="btn sec" onclick="limparFilaDuplicada()">🧹 Remover pedidos duplicados da fila</button>`:""}
+  <button class="btn sec" onclick="cofreGravar().then(()=>{render();mostrarToast('✅ Cópia local atualizada e verificada.')}).catch(e=>alert(e.message))">🛟 Atualizar cópia local agora</button>
+  <button class="btn sec" onclick="cofreRestaurar('atual')">🛟 Restaurar cópia local</button>
+  <button class="btn sec" onclick="copiarDiagnosticoSuporte()">📋 Copiar diagnóstico para suporte</button>
+  <button class="btn sec" onclick="baixarDiagnosticoSuporte()">⬇️ Baixar diagnóstico (JSON)</button>
+  <p class="muted" style="margin-top:6px;font-size:.85rem">O diagnóstico leva só versão, contagens, fila, erros e estado da cópia — <strong>sem nomes, e-mails, descrições, valores, senhas ou tokens</strong>.</p></div>`;
+}
+
 const perfilAtivo=()=>state.perfis.find(p=>p.id===state.activeProfileId&&!p.arquivadoPerfil&&!p.arquivadoDuplicado)||state.perfis.find(p=>!p.arquivadoPerfil&&!p.arquivadoDuplicado);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function fmt(v){if(state.privado)return "R$ ••••";return v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});}
@@ -1796,11 +2043,11 @@ function viewPrivacidade(){
   return `${state.onboardingPendente?"":headerPerfil()}<h2>🔒 Privacidade, LGPD e Termos de Uso</h2>
   ${voltar}
   <div class="card"><strong>Resumo honesto</strong>
-  <p class="muted" style="margin-top:8px">Nesta etapa, <strong style="color:#fff">seus dados financeiros ficam neste aparelho</strong> (armazenamento local do navegador). Não há conta, não há envio para servidor e não coletamos nada além do que você mesmo cadastra. <strong style="color:#fff">Sem venda de dados, sem publicidade</strong> com suas finanças, em qualquer plano.</p></div>
+  <p class="muted" style="margin-top:8px">Seus dados ficam <strong style="color:#fff">neste aparelho</strong> (armazenamento local + cópia de segurança no cofre do navegador) e, <strong style="color:#fff">só se você entrar na conta e confirmar</strong>, também no servidor para sincronizar entre aparelhos e pessoas convidadas. Não coletamos nada além do que você mesmo cadastra. <strong style="color:#fff">Sem venda de dados, sem publicidade</strong> com suas finanças, em qualquer plano.</p></div>
   <div class="card"><strong>Política de Privacidade (LGPD)</strong>
   <p class="muted" style="margin-top:8px"><strong style="color:#fff">Coleta mínima:</strong> só os dados que você lança — perfis, contas, cartões, categorias, lançamentos, orçamentos e metas. Não pedimos senha de banco e não acessamos sua conta bancária.</p>
-  <p class="muted" style="margin-top:8px"><strong style="color:#fff">Onde ficam:</strong> neste aparelho, neste navegador. Quem tem acesso ao aparelho desbloqueado pode ver os dados — use o bloqueio de tela e o modo privado do app. Limpar os dados do navegador apaga o app junto: exporte backup com frequência.</p>
-  <p class="muted" style="margin-top:8px"><strong style="color:#fff">Quando houver sincronização</strong> (etapa futura, com conta e login), os dados passarão a ser guardados também em servidor para sincronizar entre aparelhos e pessoas do perfil, sempre com seu consentimento, e esta política será atualizada antes disso valer.</p>
+  <p class="muted" style="margin-top:8px"><strong style="color:#fff">Onde ficam:</strong> neste aparelho/navegador e, com conta confirmada, no servidor de sincronização. Quem tem acesso ao aparelho desbloqueado pode ver os dados — ative o bloqueio por biometria/PIN do app e o bloqueio de tela. Limpar os dados do navegador apaga as cópias locais: exporte backup com frequência.</p>
+  <p class="muted" style="margin-top:8px"><strong style="color:#fff">Sincronização e convites:</strong> nada sobe sem login e confirmação. Quem você convida vê só o perfil convidado, no papel escolhido (editor ou leitor), e você pode remover o acesso. Aparelhos conectados podem ser revogados em Conta e sincronização.</p>
   <p class="muted" style="margin-top:8px"><strong style="color:#fff">Seus direitos de titular (LGPD, art. 18):</strong> confirmar e acessar seus dados, corrigir, exportar em formato legível, pedir anonimização ou exclusão e revogar consentimento. Nesta etapa você exerce tudo isso direto no app, sem depender de ninguém: exporte ou exclua abaixo, a qualquer momento.</p></div>
   <div class="card"><strong>Termos de Uso</strong>
   <p class="muted" style="margin-top:8px">O app é uma ferramenta de <strong style="color:#fff">organização e controle financeiro pessoal</strong>. Ele não movimenta dinheiro, não é instituição financeira, não presta consultoria de investimentos e não substitui contador ou assessoria profissional. Os saldos e previsões dependem dos lançamentos que você registra e importa — confira sempre com o extrato do seu banco.</p>
@@ -1848,7 +2095,9 @@ async function executarLimparAparelho(){
   const s0=syncEstado();
   const sessao=s0.sessao,usuario=s0.usuario,convite=s0.convitePendente;
   const plano=state.plano,termos=state.termosAceitosEm;
-  try{localStorage.removeItem(KEY);localStorage.removeItem(UI_KEY);localStorage.removeItem("financasBloqueioAparelhoV1");}catch(e){}
+  try{localStorage.removeItem(KEY);localStorage.removeItem(UI_KEY);localStorage.removeItem("financasBloqueioAparelhoV1");localStorage.removeItem(ERROS_KEY);}catch(e){}
+  try{await cofreTx("readwrite",loja=>{loja.delete("atual");loja.delete("anterior");});}catch(e){}
+  cofreStatus={estado:"vazio",em:null,erro:null,hashCurto:null,contagens:null,tamanho:0};integridadeUltima=null;
   state=estadoVazio();
   state.plano=plano;if(termos)state.termosAceitosEm=termos;
   state.onboardingPendente=!usuario;
@@ -2996,7 +3245,7 @@ async function aparelhoDefinirLimite(){
   }catch(e){alert("Não foi possível aplicar o limite: "+e.message);}
 }
 
-const APP_VERSAO="financas-v34-20261227";
+const APP_VERSAO="financas-v35-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -4144,7 +4393,7 @@ function viewEntrada(){
       <button class="btn" onclick="simEntrada('dentro')">Simular reconectar</button>
     </div>`;
   }
-  return `${headerPerfil()}<h2>👤 Conta e sincronização</h2>${selo}${conviteBannerHTML()}${bloqueioHTML()}${!usuario?aparelhosHTML():""}${corpo}
+  return `${headerPerfil()}<h2>👤 Conta e sincronização</h2>${selo}${conviteBannerHTML()}${bloqueioHTML()}${!usuario?aparelhosHTML():""}${corpo}${saudeAppHTML()}
   <div class="card"><strong>Como funciona, sem complicação</strong>
   <div class="conta-passos">
     <div class="conta-passo"><span class="n">1</span><p><strong>Entre do seu jeito.</strong> Google ou código enviado ao seu e-mail — sem criar mais uma senha.</p></div>
@@ -8328,6 +8577,7 @@ processarExclusoesPerfilPendentes(); // uso local sem login; logado espera a sin
 if(syncEstado().convitePendente){view="entrada";uiScrollRestaurar=0;}
 bloqueioPrepararAbertura();
 render();
+setTimeout(()=>{try{verificarIntegridadeLocal();}catch(e){} cofreVerificarAbertura().catch(()=>{});},600);
 setTimeout(()=>bloqueioOferecerNaAbertura(),2900);
 armarAlertaSair(); // botão voltar pergunta antes de sair do aplicativo
 if(uiScrollRestaurar){

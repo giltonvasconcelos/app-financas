@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+/* Suíte de regressão do Finanças Casa e Negócio (auditoria v34 → v35).
+   Uso: node testes/testar.mjs   (a partir de financas-app/)
+   Sem dependências. Falha = código de saída 1. */
+import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+
+const aqui = dirname(fileURLToPath(import.meta.url));
+const comPublico = join(aqui, "..", "publico");
+const base = existsSync(join(comPublico, "index.html")) ? comPublico : join(aqui, "..");
+const ler = f => readFileSync(join(base, f), "utf8");
+let ok = 0, falhas = [];
+const check = (nome, cond) => { if (cond) ok++; else falhas.push(nome); };
+
+const index = ler("index.html"), sw = ler("sw.js");
+
+// 1. Sintaxe de todos os scripts inline + service worker
+const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+check("há scripts inline", scripts.length >= 3);
+scripts.forEach((s, i) => {
+  try { new vm.Script(s); ok++; } catch (e) { falhas.push(`sintaxe script ${i}: ${e.message}`); }
+});
+try { new vm.Script(sw); ok++; } catch (e) { falhas.push("sintaxe sw.js: " + e.message); }
+
+// 2. Versão do app == cache do service worker (anti versão presa)
+const versao = (index.match(/APP_VERSAO="([^"]+)"/) || [])[1];
+const cache = (sw.match(/CACHE = "([^"]+)"/) || [])[1];
+check("versão presente", !!versao);
+check("versão == cache sw", versao === cache);
+check("sw network-first em páginas", sw.includes("Network-first"));
+
+// 3. Invariantes de segurança/confiabilidade que já quebraram antes
+const invariantes = [
+  ["quarentena de fila órfã", "syncQuarentenaAutomatica"],
+  ["contador servidor x aparelho", "syncConferirContagem"],
+  ["reparo pull completo", "syncReparoManual"],
+  ["isolamento por conta", "contaDonaLocal"],
+  ["convite por e-mail", "aceitar_convite"],
+  ["aparelhos conectados", "aparelhosHTML"],
+  ["biometria/PIN", "bloqueioOferecer"],
+  ["limpar aparelho com backup", "syncBackupLimpezaBaixado"],
+  ["cofre IndexedDB", "cofreGravar"],
+  ["restaurar cópia com hash", "cofreRestaurar"],
+  ["integridade local", "verificarIntegridadeLocal"],
+  ["diagnóstico de suporte", "diagnosticoSuporte"],
+  ["registro de erros", "registrarErroLocal"],
+  ["arquivar perfil 30 dias", "processarExclusoesPerfilPendentes"],
+  ["resolver duplicado", "Resolver duplicado"],
+];
+invariantes.forEach(([nome, trecho]) => check("invariante: " + nome, index.includes(trecho)));
+
+// 4. Diagnóstico de suporte não pode vazar identidade/valores
+const diag = index.slice(index.indexOf("function diagnosticoSuporte"), index.indexOf("async function copiarDiagnosticoSuporte"));
+check("diagnóstico sem e-mail do usuário", !diag.includes("usuario.email"));
+check("diagnóstico sem descrições", !diag.includes("descricao"));
+check("diagnóstico sem tokens", !/access_token|refresh_token/.test(diag));
+
+// 5. Limpar aparelho também limpa o cofre (cópia não ressuscita)
+const limpar = index.slice(index.indexOf("async function executarLimparAparelho"), index.indexOf("function formExcluirDados"));
+check("limpar aparelho limpa cofre", limpar.includes('loja.delete("atual")'));
+
+// 6. Páginas de divulgação: links internos existem, imagem sempre com link
+const paginas = readdirSync(base).filter(f => f.endsWith(".html"));
+for (const pag of paginas) {
+  const html = ler(pag);
+  for (const m of html.matchAll(/href="([^"#]+)"/g)) {
+    const href = m[1];
+    if (/^(https?:|mailto:|tel:|javascript:)/.test(href)) continue;
+    const alvo = href.split("?")[0];
+    if (alvo) check(`${pag}: link ${alvo} existe`, existsSync(join(base, alvo)));
+  }
+  const semLink = [...html.matchAll(/<img[^>]*>/g)].filter(m => {
+    const antes = html.slice(Math.max(0, m.index - 300), m.index);
+    return !/<a [^>]*>\s*$/.test(antes) && !antes.includes("<a ");
+  });
+  // regra estrita só nas páginas de divulgação (app tem ícones internos)
+  if (pag !== "index.html") check(`${pag}: nenhuma imagem fora de link`, semLink.length === 0);
+  check(`${pag}: sem nome provisório`, !html.includes("Finanças Claras"));
+}
+
+// 7. Sem segredo óbvio no código publicado
+check("sem chave service_role (só menção em comentário)", !/service_role["']?\s*[:=]\s*["'][A-Za-z0-9._-]{20,}/.test(index));
+check("sem chave privada", !/-----BEGIN (RSA |EC )?PRIVATE KEY-----/.test(index));
+
+console.log(`Testes: ${ok} ok, ${falhas.length} falha(s)`);
+falhas.forEach(f => console.log("  ✗ " + f));
+process.exit(falhas.length ? 1 : 0);
