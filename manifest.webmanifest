@@ -1,1 +1,38 @@
-{"background_color":"#101828","description":"Controle financeiro pessoal, familiar e de clientes: contas, cartões, orçamentos e metas.","display":"standalone","icons":[{"purpose":"any","sizes":"192x192","src":"icons/icon-192.png","type":"image/png"},{"purpose":"any","sizes":"512x512","src":"icons/icon-512.png","type":"image/png"},{"purpose":"maskable","sizes":"512x512","src":"icons/icon-maskable-512.png","type":"image/png"}],"lang":"pt-BR","name":"Finanças — múltiplos perfis","orientation":"portrait","scope":"./","short_name":"Finanças","start_url":"./index.html","theme_color":"#101828"}
+{
+  "background_color": "#101828",
+  "description": "Controle financeiro pessoal, familiar e de clientes: contas, cartões, orçamentos e metas.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "any",
+      "src": "icons/icon.svg",
+      "type": "image/svg+xml"
+    },
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "icons/icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "icons/icon-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "icons/icon-maskable-512.png",
+      "type": "image/png"
+    }
+  ],
+  "lang": "pt-BR",
+  "name": "Finanças Claras",
+  "orientation": "portrait",
+  "scope": "./",
+  "short_name": "Finanças Claras",
+  "start_url": "./index.html",
+  "theme_color": "#101828"
+}
