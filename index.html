@@ -2175,7 +2175,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v26-20261227";
+const APP_VERSAO="financas-v27-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -5035,8 +5035,7 @@ async function conviteAtualizarMembros(){
           (m.user_id===u.id?(u.email||"Você").split("@")[0]:"Pessoa convidada"),
         papel:m.papel,userId:m.user_id,
         email:m.user_id===u.id?u.email:undefined,conviteAceito:true}));
-      const locais=membrosExibicao({membros:(p.membros||[]).filter(m=>!m.userId&&
-        !reais.some(r=>nomeContidoPessoa(m.nome,r.nome)))});
+      const locais=(p.membros||[]).filter(m=>!m.userId);
       p.membros=reais.concat(locais);
       const meu=rows.find(m=>m.user_id===u.id);
       if(meu){
@@ -5227,17 +5226,17 @@ function renderPessoasPerfil(){
   const convitesSrv=conviteGestao.convites||[];
   const emailsPendentes=new Set(convitesSrv.map(c=>String(c.email||"").toLowerCase()));
   const reais=(p.membros||[]).filter(m=>m.userId);
-  const locais=membrosExibicao({membros:(p.membros||[]).filter(m=>!m.userId&&
-    !reais.some(r=>nomeContidoPessoa(m.nome,r.nome))&&
-    !(m.email&&emailsPendentes.has(String(m.email).toLowerCase())))});
+  const locais=(p.membros||[]).filter(m=>!m.userId&&
+    !(m.email&&emailsPendentes.has(String(m.email).toLowerCase())));
   const membros=reais.map(m=>{
     const eu=u&&m.userId===u.id;
     return `<div class="convite-linha"><span><strong>${esc(m.nome||"Pessoa")}</strong>${eu?" (você)":""}
       ${m.email?`<br><span class="muted">${esc(m.email)}</span>`:""}</span>
     <span class="convite-acoes"><span class="papel-selo">${rotulo[m.papel]||esc(m.papel)}</span>
     ${souDono&&m.userId&&m.papel!=="dono"?`
+      <button class="btn sec" onclick="formMembroRealEditar('${p.id}','${m.userId}')">✏️ Editar</button>
       <button class="btn sec" onclick="membroAlterarPapel('${p.id}','${m.userId}','${m.papel==="editor"?"leitor":"editor"}')">${m.papel==="editor"?"Tornar leitor":"Tornar editor"}</button>
-      <button class="btn danger" onclick="membroRemover('${p.id}','${m.userId}','${esc(m.nome||"pessoa")}')">Remover</button>`:""}
+      <button class="btn danger" onclick="membroRemover('${p.id}','${m.userId}','${esc(m.nome||"pessoa")}')">Remover acesso</button>`:""}
     </span></div>`;}).join("");
   const convites=convitesSrv.map(c=>{
     const local=(p.membros||[]).find(m=>m.email&&String(m.email).toLowerCase()===String(c.email||"").toLowerCase());
@@ -5245,20 +5244,26 @@ function renderPessoasPerfil(){
     <span><strong>${esc(local&&local.nome?local.nome:c.email)}</strong><br><span class="muted">${esc(c.email)}<br>pendente • ${c.papel==="leitor"?"leitor":"editor"}${
       c.expira_em?" • até "+new Date(c.expira_em).toLocaleDateString("pt-BR"):""}</span></span>
     <span class="convite-acoes">
+      <button class="btn sec" onclick="formConviteEditar('${c.id}')">✏️ Editar</button>
       <button class="btn sec" onclick="conviteCopiarLink('${c.token}')">Copiar link</button>
-      <button class="btn danger" onclick="conviteCancelar('${c.id}','${esc(c.email)}')">Cancelar</button>
+      <button class="btn sec" onclick="conviteReenviarExistente('${c.id}')">Reenviar</button>
+      <button class="btn danger" onclick="conviteCancelar('${c.id}','${esc(c.email)}')">Cancelar convite</button>
     </span></div>`;}).join("");
   const locaisHTML=locais.map(m=>{
     const stale=m.convitePendente&&!conviteGestao.erro;
-    return `<div class="convite-linha"><span><strong>${esc(m.nome||"Pessoa")}</strong>
+    const idx=(p.membros||[]).indexOf(m);
+    const dup=reais.some(r=>nomeContidoPessoa(m.nome,r.nome))||
+      locais.some(o=>o!==m&&nomeContidoPessoa(m.nome,o.nome));
+    return `<div class="convite-linha"><span><strong>${esc(m.nome||"Pessoa")}</strong>${m.papel?` <span class="papel-selo">${m.papel==="leitor"?"👁️ Leitor pretendido":m.papel==="editor"?"✏️ Editor pretendido":esc(m.papel)}</span>`:""}
       ${m.email?`<br><span class="muted">${esc(m.email)}</span>`:""}
-      <br><span class="muted">${stale?"⚠️ convite não consta pendente no servidor (aceito, expirado ou cancelado)":"nome local — sem acesso próprio, só aparece em \u201cquem lançou\u201d"}</span></span>
+      <br><span class="muted">${stale?"⚠️ convite não consta pendente no servidor (aceito, expirado ou cancelado)":"nome local — sem acesso próprio, só aparece em \u201cquem lançou\u201d"}${dup?" • duplicado de outro nome da lista":""}</span></span>
     <span class="convite-acoes">
-      ${souDono&&stale&&m.email?`<button class="btn sec" onclick="formConviteReenviar('${p.id}','${esc(m.email)}','${esc(m.nome||"")}')">Reenviar convite</button>`:""}
-      ${souDono?`<button class="btn danger" onclick="membroLocalRemover('${p.id}','${esc(m.nome||"")}','${esc(m.email||"")}')">Remover nome</button>`:""}
+      ${souDono?`<button class="btn sec" onclick="formMembroLocalEditar('${p.id}',${idx})">✏️ Editar</button>`:""}
+      ${souDono&&m.email?`<button class="btn sec" onclick="formConviteReenviar('${p.id}','${esc(m.email)}','${esc(m.nome||"")}')">Reenviar convite</button>`:""}
+      ${souDono?`<button class="btn danger" onclick="membroLocalRemover('${p.id}',${idx})">Remover nome</button>`:""}
     </span></div>`;}).join("");
   abrirModal(`<h2>👥 Pessoas e convites</h2>
-  <p class="muted">Perfil <strong>${esc(p.nome)}</strong> • você é ${rotulo[papelNoPerfil(p)]||"leitor"}</p>
+  <p class="muted">Perfil <strong>${esc(p.nome)}</strong> • você é ${rotulo[papelNoPerfil(p)]||"leitor"}<br><span class="muted">Versão ${APP_VERSAO.replace("financas-","")} • toque em ✏️ Editar para ajustar nome, e-mail ou papel</span></p>
   ${conviteGestao.erro?`<div class="aviso">⚠️ Não foi possível conferir no servidor: ${esc(conviteGestao.erro)}</div>`:""}
   <h3 style="margin-top:14px">Quem tem acesso</h3>${membros||'<p class="muted">Ninguém ainda.</p>'}
   ${souDono?`<h3 style="margin-top:14px">Convites pendentes</h3>${convites||'<p class="muted">Nenhum convite pendente no servidor.</p>'}
@@ -5267,19 +5272,115 @@ function renderPessoasPerfil(){
   ${p.compartilhado&&u?`<button class="btn danger" onclick="sairPerfilCompartilhado('${p.id}')">Sair deste perfil compartilhado</button>`:""}
   <button class="btn sec" onclick="fecharModal();render()">Fechar</button>`);
 }
-function membroLocalRemover(perfilId,nome,email){
+function membroLocalRemover(perfilId,indice){
   const p=syncPerfilPorId(perfilId);if(!p)return;
-  if(!confirm("Remover o nome local \u201c"+nome+"\u201d? Lançamentos antigos mantêm quem lançou; só sai da lista."))return;
-  const i=(p.membros||[]).findIndex(m=>!m.userId&&String(m.nome||"")===nome&&String(m.email||"")===email);
-  if(i>=0)p.membros.splice(i,1);
-  salvar();renderPessoasPerfil();render();
+  const m=(p.membros||[])[indice];
+  if(!m||m.userId)return alert("Nome não encontrado na lista — feche e abra Pessoas e convites.");
+  if(!confirm("Remover o nome local \u201c"+(m.nome||"Pessoa")+"\u201d? Lançamentos antigos mantêm quem lançou; só sai da lista."))return;
+  p.membros.splice(indice,1);
+  salvar();renderPessoasPerfil();render();mostrarToast("Nome local removido.");
+}
+let pessoaEditCtx=null;
+function formMembroLocalEditar(perfilId,indice){
+  const p=syncPerfilPorId(perfilId);if(!p)return;
+  const m=(p.membros||[])[indice];if(!m||m.userId)return;
+  pessoaEditCtx={tipo:"local",perfilId,indice};
+  abrirModal(`<h2>✏️ Editar nome local</h2>
+  <p class="muted">Nome local não tem acesso próprio — só aparece em “quem lançou”.
+  Corrija aqui e, se quiser dar acesso, reenvie o convite por e-mail.</p>
+  <label>Nome<input id="pe-nome" value="${esc(m.nome||"")}" autocomplete="name"></label>
+  <label>E-mail<input id="pe-email" type="email" inputmode="email" value="${esc(m.email||"")}" placeholder="pessoa@exemplo.com"></label>
+  <label>Papel pretendido no convite<select id="pe-papel">
+    <option value="editor" ${m.papel!=="leitor"?"selected":""}>Editor — lança e edita</option>
+    <option value="leitor" ${m.papel==="leitor"?"selected":""}>Leitor — só consulta</option></select></label>
+  <button class="btn" onclick="salvarPessoaEdit(false)">Salvar</button>
+  <button class="btn sec" onclick="salvarPessoaEdit(true)">Salvar e reenviar convite</button>
+  <button class="btn sec" onclick="renderPessoasPerfil()">Voltar</button>`);
+}
+function formConviteEditar(conviteId){
+  const c=(conviteGestao.convites||[]).find(x=>x.id===conviteId);if(!c)return;
+  const p=syncPerfilPorId(conviteGestao.perfilId);
+  const local=p&&(p.membros||[]).find(m=>m.email&&String(m.email).toLowerCase()===String(c.email||"").toLowerCase());
+  pessoaEditCtx={tipo:"convite",perfilId:conviteGestao.perfilId,conviteId};
+  abrirModal(`<h2>✏️ Editar convite pendente</h2>
+  <p class="muted">O link continua o mesmo; só esse e-mail consegue aceitar.</p>
+  <label>Nome da pessoa<input id="pe-nome" value="${esc(local&&local.nome?local.nome:"")}" autocomplete="name"></label>
+  <label>E-mail da pessoa<input id="pe-email" type="email" inputmode="email" value="${esc(c.email||"")}"></label>
+  <label>Papel<select id="pe-papel">
+    <option value="editor" ${c.papel!=="leitor"?"selected":""}>Editor — lança e edita</option>
+    <option value="leitor" ${c.papel==="leitor"?"selected":""}>Leitor — só consulta</option></select></label>
+  <button class="btn" onclick="salvarPessoaEdit(false)">Salvar no servidor</button>
+  <button class="btn sec" onclick="renderPessoasPerfil()">Voltar</button>`);
+}
+function formMembroRealEditar(perfilId,userId){
+  const p=syncPerfilPorId(perfilId);if(!p)return;
+  const m=(p.membros||[]).find(x=>x.userId===userId);if(!m)return;
+  pessoaEditCtx={tipo:"membro",perfilId,userId};
+  abrirModal(`<h2>✏️ Editar pessoa com acesso</h2>
+  ${m.email?`<p class="muted">${esc(m.email)}</p>`:""}
+  <label>Nome de exibição<input id="pe-nome" value="${esc(m.nome||"")}" autocomplete="name"></label>
+  <label>Papel<select id="pe-papel">
+    <option value="editor" ${m.papel!=="leitor"?"selected":""}>Editor — lança e edita</option>
+    <option value="leitor" ${m.papel==="leitor"?"selected":""}>Leitor — só consulta</option></select></label>
+  <button class="btn" onclick="salvarPessoaEdit(false)">Salvar no servidor</button>
+  <button class="btn sec" onclick="renderPessoasPerfil()">Voltar</button>`);
+}
+async function salvarPessoaEdit(reenviar){
+  const ctx=pessoaEditCtx;if(!ctx)return;
+  const p=syncPerfilPorId(ctx.perfilId);if(!p)return;
+  const nome=val("pe-nome").trim(),papel=val("pe-papel");
+  const emailEl=document.getElementById("pe-email");
+  const email=emailEl?emailEl.value.trim().toLowerCase():"";
+  if(ctx.tipo!=="convite"&&!nome)return alert("Informe o nome.");
+  if(emailEl&&email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    return alert("Informe um e-mail válido ou deixe vazio.");
+  try{
+    if(ctx.tipo==="local"){
+      const m=(p.membros||[])[ctx.indice];
+      if(!m||m.userId)throw new Error("nome não encontrado — volte e tente de novo");
+      m.nome=nome;if(email)m.email=email;else delete m.email;m.papel=papel;
+      salvar();pessoaEditCtx=null;mostrarToast("Nome local atualizado.");
+      if(reenviar){
+        if(!email)return alert("Salvo. Para reenviar, informe o e-mail da pessoa.");
+        return formConviteReenviar(p.id,email,nome);
+      }
+      renderPessoasPerfil();render();return;
+    }
+    if(ctx.tipo==="convite"){
+      if(!email)return alert("Informe o e-mail da pessoa.");
+      const rows=await conviteRequisicao("/rest/v1/perfil_convites?id=eq."+encodeURIComponent(ctx.conviteId),{
+        method:"PATCH",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=representation"}),
+        body:JSON.stringify({email,papel,atualizado_em:new Date().toISOString()})});
+      if(!Array.isArray(rows)||!rows.length)
+        throw new Error("o servidor não alterou nenhum convite (sem permissão ou convite já aceito/cancelado)");
+      conviteRegistrarLocal(p,nome,email,papel);
+      pessoaEditCtx=null;mostrarToast("Convite atualizado no servidor.");
+      return formPessoasPerfil(p.id);
+    }
+    const rows=await conviteRequisicao("/rest/v1/perfil_membros?perfil_id=eq."+
+      encodeURIComponent(ctx.perfilId)+"&user_id=eq."+encodeURIComponent(ctx.userId),{
+      method:"PATCH",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=representation"}),
+      body:JSON.stringify({nome_exibicao:nome,papel,atualizado_em:new Date().toISOString()})});
+    if(!Array.isArray(rows)||!rows.length)
+      throw new Error("o servidor não alterou nenhum membro (sem permissão ou acesso já removido)");
+    pessoaEditCtx=null;mostrarToast("Pessoa atualizada no servidor.");
+    return formPessoasPerfil(p.id);
+  }catch(e){alert("Não foi possível salvar: "+e.message);}
+}
+function conviteReenviarExistente(conviteId){
+  const c=(conviteGestao.convites||[]).find(x=>x.id===conviteId);if(!c)return;
+  const p=syncPerfilPorId(conviteGestao.perfilId);if(!p)return;
+  const local=(p.membros||[]).find(m=>m.email&&String(m.email).toLowerCase()===String(c.email||"").toLowerCase());
+  mostrarConviteGerado(p,c,local&&local.nome?local.nome:"",true);
 }
 async function conviteCancelar(id,email){
   if(!confirm("Cancelar este convite? O link deixa de funcionar."))return;
   try{
-    await conviteRequisicao("/rest/v1/perfil_convites?id=eq."+encodeURIComponent(id),{
-      method:"PATCH",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=minimal"}),
+    const rows=await conviteRequisicao("/rest/v1/perfil_convites?id=eq."+encodeURIComponent(id),{
+      method:"PATCH",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=representation"}),
       body:JSON.stringify({status:"recusado",atualizado_em:new Date().toISOString()})});
+    if(!Array.isArray(rows)||!rows.length)
+      throw new Error("o servidor não cancelou nenhum convite (sem permissão ou já aceito/cancelado)");
     const p=syncPerfilPorId(conviteGestao.perfilId);
     if(p&&email)(p.membros||[]).forEach(m=>{if(m.email&&String(m.email).toLowerCase()===String(email).toLowerCase())delete m.convitePendente;});
     salvar();mostrarToast("Convite cancelado.");
@@ -5288,10 +5389,12 @@ async function conviteCancelar(id,email){
 }
 async function membroAlterarPapel(perfilId,userId,papel){
   try{
-    await conviteRequisicao("/rest/v1/perfil_membros?perfil_id=eq."+
+    const rows=await conviteRequisicao("/rest/v1/perfil_membros?perfil_id=eq."+
       encodeURIComponent(perfilId)+"&user_id=eq."+encodeURIComponent(userId),{
-      method:"PATCH",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=minimal"}),
+      method:"PATCH",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=representation"}),
       body:JSON.stringify({papel,atualizado_em:new Date().toISOString()})});
+    if(!Array.isArray(rows)||!rows.length)
+      throw new Error("o servidor não alterou nenhum membro (sem permissão ou acesso já removido)");
     mostrarToast(papel==="leitor"?"Pessoa agora é leitora.":"Pessoa agora é editora.");
     formPessoasPerfil(perfilId);
   }catch(e){alert("Não foi possível mudar o papel: "+e.message);}
@@ -5299,9 +5402,11 @@ async function membroAlterarPapel(perfilId,userId,papel){
 async function membroRemover(perfilId,userId,nome){
   if(!confirm("Remover "+nome+" deste perfil? A pessoa perde o acesso ao sincronizar."))return;
   try{
-    await conviteRequisicao("/rest/v1/perfil_membros?perfil_id=eq."+
+    const rows=await conviteRequisicao("/rest/v1/perfil_membros?perfil_id=eq."+
       encodeURIComponent(perfilId)+"&user_id=eq."+encodeURIComponent(userId),
-      {method:"DELETE",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=minimal"})});
+      {method:"DELETE",headers:Object.assign(syncCabecalhos(),{"Prefer":"return=representation"})});
+    if(!Array.isArray(rows)||!rows.length)
+      throw new Error("o servidor não removeu nenhum acesso (sem permissão ou já removido)");
     mostrarToast("Acesso removido.");
     formPessoasPerfil(perfilId);
   }catch(e){alert("Não foi possível remover: "+e.message);}
