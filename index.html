@@ -203,6 +203,33 @@ details.mais-info summary{color:var(--accent2);font-weight:700;cursor:pointer;te
 .grupo-head .subtotal{font-weight:800;white-space:nowrap;text-align:right}
 .filtro-chip{display:flex;align-items:center;gap:10px;background:#3d2b17;color:#ffd9a0;border-radius:14px;padding:10px 14px;margin-top:12px;font-size:.9rem}
 .filtro-chip button{margin-left:auto;font-weight:800;text-decoration:underline}
+/* Transações compacta (Gilton 27/12/2026): menos campos, espaços resumidos */
+.tx-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.tx-head h2{margin:0}.tx-head .mesnav{margin:0;gap:2px}.tx-head .mesnav button{padding:2px 10px;min-height:44px}
+.tx-topo{grid-template-columns:1fr 1fr 1fr;margin:8px 0}
+.tx-topo>div{padding:8px 10px}.tx-topo .lab{font-size:.72rem}
+@media(max-width:560px){.tx-topo{grid-template-columns:1fr 1fr 1fr}.tx-topo>div:first-child{grid-column:auto}.tx-topo .val{font-size:.92rem}}
+.tx-busca{margin:2px 0 8px}
+.tx-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 8px}
+.tx-chips button{border-radius:999px;padding:7px 12px;font-weight:700;font-size:.86rem;min-height:44px;background:var(--card2);color:inherit}
+.tx-chips button.ativo{background:var(--accent);color:#fff}
+.tx-chips button.st{background:transparent;border:1.5px solid var(--card2);color:var(--muted)}
+.tx-chips button.st.ativo{background:var(--accent2);border-color:var(--accent2);color:#06231f}
+.tx-chips .sep{width:1px;align-self:stretch;background:var(--card2);margin:4px 2px}
+.tx-datas{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 8px}
+.tx-datas label{font-size:.72rem;color:var(--muted);font-weight:700;display:block;margin:0 0 2px}
+.tx-datas input{margin:0;min-width:0;padding:9px 10px}
+.tx-ferramentas{display:flex;gap:8px;align-items:stretch;margin:0 0 6px;flex-wrap:wrap}
+.tx-ferramentas select{flex:1;min-width:150px;margin:0;padding:9px 10px}
+.tx-export{display:flex;align-items:center;gap:0;background:var(--card2);border-radius:12px;padding:4px}
+.tx-export span{font-weight:700;font-size:.86rem;padding:0 8px;white-space:nowrap}
+.tx-export button{border-radius:9px;padding:8px 12px;font-weight:800;min-height:40px;background:var(--card)}
+.tx-export button+button{margin-left:4px}
+.tx-filtro-linha{display:flex;align-items:center;gap:10px;color:#ffd9a0;font-size:.86rem;margin:4px 0 8px}
+.tx-filtro-linha button{margin-left:auto;font-weight:800;text-decoration:underline;white-space:nowrap;min-height:44px}
+html.tema-claro .tx-filtro-linha{color:#6b4600}
+html.fonte-muito-maior .tx-topo,html.fonte-maior .tx-topo{grid-template-columns:1fr}
+html.fonte-muito-maior .tx-datas{grid-template-columns:1fr}
 .extrato-resumo{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
 .extrato-resumo div{background:var(--card);border-radius:14px;padding:12px}
 .extrato-resumo .lab{color:var(--muted);font-size:.8rem}
@@ -511,7 +538,7 @@ function normalizarPlano(s){
   return s.plano;
 }
 let view="resumo", abaTx="despesas", busca="", mesAtual=hojeISO().slice(0,7), filtroStatus="todos", cartaoMesSel=null;
-let relFiltro=null, agruparTx="cronologico", destaqueTxId=null;
+let relFiltro=null, agruparTx="cronologico", destaqueTxId=null, txDe="", txAte="";
 const gruposAbertos=new Set(); // grupos (cartão/categoria) começam recolhidos: total visível, toque expande
 /* ---------- Retomada de onde parou (pontuação Gilton 27/12/2026) ----------
    Dados/perfil já persistem em `state`; tela, mês, aba, busca, filtros,
@@ -525,7 +552,7 @@ function uiSalvar(){
   try{
     if(typeof state!=="undefined"&&state.onboardingPendente)return;
     localStorage.setItem(UI_KEY,JSON.stringify({
-      view,mesAtual,abaTx,busca,filtroStatus,agruparTx,
+      view,mesAtual,abaTx,busca,filtroStatus,agruparTx,txDe,txAte,
       gruposAbertos:[...gruposAbertos],relFiltro,cartaoMesSel,
       scrollY:uiScrollRestaurar||Math.round(window.scrollY||0),em:Date.now()
     }));
@@ -539,7 +566,9 @@ function uiRestaurar(){
   const telas=["resumo","perfis","contas","transacoes","cartoes","categorias","graficos","relatorios","orcamentos","metas","mais","config","planos","importar","importar-cadastros","privacidade","entrada"];
   if(telas.includes(u.view))view=u.view;
   if(mesOk(u.mesAtual))mesAtual=u.mesAtual;
-  if(["despesas","receitas","transferencias","extrato"].includes(u.abaTx))abaTx=u.abaTx;
+  if(["despesas","receitas","transferencias"].includes(u.abaTx))abaTx=u.abaTx; // aba Extrato removida (busca faz a função)
+  if(/^\d{4}-\d{2}-\d{2}$/.test(u.txDe||""))txDe=u.txDe;
+  if(/^\d{4}-\d{2}-\d{2}$/.test(u.txAte||""))txAte=u.txAte;
   if(typeof u.busca==="string")busca=u.busca.slice(0,100);
   if(["todos","efetivados","pendentes"].includes(u.filtroStatus))filtroStatus=u.filtroStatus;
   if(["cronologico","cartao","categoria"].includes(u.agruparTx))agruparTx=u.agruparTx;
@@ -738,7 +767,7 @@ async function cofreGravar(raw){
       cofreStatus={estado:"ok",em:atual.em,erro:null,hashCurto:hash.slice(0,10),contagens:atual.contagens,tamanho:raw.length};
       return atual;
     }
-    const registro={id:"atual",em:new Date().toISOString(),versao:"financas-v35-20261227",
+    const registro={id:"atual",em:new Date().toISOString(),versao:"financas-v36-20261227",
       hash,contagens:contagensEstado(),tamanho:raw.length,raw};
     await cofreTx("readwrite",loja=>{
       if(atual&&atual.raw)loja.put(Object.assign({},atual,{id:"anterior"}));
@@ -802,7 +831,7 @@ function registrarErroLocal(origem,erro){
   try{
     const lista=JSON.parse(localStorage.getItem(ERROS_KEY)||"[]");
     const msg=String(erro&&erro.message||erro||"erro").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,"[e-mail]").slice(0,180);
-    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v35-20261227"});
+    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v36-20261227"});
     localStorage.setItem(ERROS_KEY,JSON.stringify(lista.slice(-30)));
   }catch(e){}
 }
@@ -861,7 +890,7 @@ function limparFilaDuplicada(){
 function diagnosticoSuporte(){
   const s=syncEstado(),integ=integridadeUltima||verificarIntegridadeLocal();
   return {
-    produto:"Finanças Casa e Negócio",versao:"financas-v35-20261227",
+    produto:"Finanças Casa e Negócio",versao:"financas-v36-20261227",
     geradoEm:new Date().toISOString(),
     aparelho:{tipo:matchMedia("(pointer:coarse)").matches?"celular/tablet":"computador",
       instalado:typeof instalarJa==="function"?instalarJa():false,
@@ -1076,7 +1105,7 @@ function faturaAtual(cartao){
 const $app=document.getElementById("app");
 function headerPerfil(){
   const p=perfilAtivo();if(!p)return "";
-  const membros=membrosExibicao(p).map(m=>m.nome).join(" + ");
+  const membros=[...new Set(membrosExibicao(p).map(m=>String(m.nome||"").trim().split(/\s+/)[0]).filter(Boolean))].join(" + ");
   const papel=papelNoPerfil(p);
   const selo=p.compartilhado||papel==="leitor"||papel==="sem-acesso"
     ?` <span class="papel-selo">${papel==="editor"?"✏️ Editor":papel==="dono"?"👑 Dono":"👁️ Somente leitura"}</span>`:"";
@@ -1122,7 +1151,7 @@ function linhaSaldo(pid,mes){
     <polyline points="${linha}" fill="none" stroke="#f28b93" stroke-width="3" stroke-linejoin="round"/>${marcas}</svg>`;
 }
 /* ---------- Resumo clicável: cada painel abre o dado já filtrado ---------- */
-function abrirTransacoesResumo(aba){abaTx=aba;filtroStatus="todos";busca="";ir("transacoes");}
+function abrirTransacoesResumo(aba){abaTx=aba;filtroStatus="todos";busca="";txDe="";txAte="";ir("transacoes");}
 function abrirRelatorioMes(extra){relFiltro=Object.assign(relPadrao(),extra||{});ir("relatorios");}
 function resumoEntradas(){abrirTransacoesResumo("receitas");}
 function resumoSaidas(){abrirTransacoesResumo("despesas");}
@@ -1727,7 +1756,7 @@ function grupoHeadHTML(g,modo,contexto){
   contexto=contexto||"tx";
   const icone=modo==="cartao"?"💳":"🏷️";
   const aberto=grupoAberto(contexto,modo,g);
-  return `<button type="button" class="grupo-head" aria-expanded="${aberto}" aria-label="${aberto?"Recolher":"Expandir"} ${esc(g.label)}" onclick="alternarGrupo('${contexto}','${modo}','${esc(g.chave)}')"><span><strong>${icone} ${esc(g.label)}</strong><span class="sub">${g.qtd} lançamento(s)${g.qtdPagamentos?` + ${g.qtdPagamentos} pagamento(s) de fatura fora do subtotal`:""} • toque para ${aberto?"recolher":"ver os lançamentos"}</span></span><span class="subtotal">${grupoSubtotalHTML(g)}</span><span class="chev-grupo" aria-hidden="true">${aberto?"▾":"▸"}</span></button>`;
+  return `<button type="button" class="grupo-head" aria-expanded="${aberto}" aria-label="${aberto?"Recolher":"Expandir"} ${esc(g.label)}" onclick="alternarGrupo('${contexto}','${modo}','${esc(g.chave)}')"><span><strong>${icone} ${esc(g.label)}</strong><span class="sub">${g.qtd} lançamento(s)${g.qtdPagamentos?` + ${g.qtdPagamentos} pgto. fatura fora do subtotal`:""}</span></span><span class="subtotal">${grupoSubtotalHTML(g)}</span><span class="chev-grupo" aria-hidden="true">${aberto?"▾":"▸"}</span></button>`;
 }
 function grupoHTML(g,modo,contexto,renderItem){
   return grupoHeadHTML(g,modo,contexto)+(grupoAberto(contexto,modo,g)?g.itens.map(renderItem).join(""):"");
@@ -1735,35 +1764,81 @@ function grupoHTML(g,modo,contexto,renderItem){
 function chipsAgrupar(atual,fn){
   return `<div class="status-chips"><span class="lab">Agrupar:</span>${[["cronologico","Cronológico"],["cartao","Por cartão"],["categoria","Por categoria"]].map(([k,l])=>`<button class="${atual===k?"ativo":""}" onclick="${fn}('${k}')">${l}</button>`).join("")}</div>`;
 }
+function txSetData(campo,valor){if(campo==="de")txDe=valor;else txAte=valor;render();}
+function txLimparFiltros(){busca="";filtroStatus="todos";txDe="";txAte="";render();}
+/* Exportar o recorte da tela num campo só (PDF/CSV): reaproveita o motor de
+   Relatórios sem mexer nos filtros guardados daquela tela. */
+function exportarTxRecorte(formato){
+  const anterior=relFiltro;
+  const [a,m]=mesAtual.split("-").map(Number);
+  const ultimo=new Date(a,m,0).getDate();
+  relFiltro=Object.assign(relPadrao(),{
+    de:txDe||(busca.trim()?"":mesAtual+"-01"),
+    ate:txAte||(busca.trim()?"":mesAtual+"-"+String(ultimo).padStart(2,"0")),
+    tipo:busca.trim()?"todos":({despesas:"despesa",receitas:"receita",transferencias:"transferencia"}[abaTx]||"todos"),
+    status:filtroStatus==="pendentes"?"pendente":filtroStatus==="efetivados"?"pago":"todos",
+    busca:busca.trim(),agrupar:agruparTx});
+  try{if(formato==="pdf")exportarRelatorioPDF();else exportarRelatorioCSV();}
+  finally{relFiltro=anterior;}
+}
 function viewTransacoes(){
-  let abas=[["despesas","Despesas"],["receitas","Receitas"],["transferencias","Transfs"],["extrato","Extrato"]];
-  abas=abas.filter(([k])=>k==="extrato"||(k==="despesas"&&modOn("despesas"))||(k==="receitas"&&modOn("receitas"))||(k==="transferencias"&&contasVisiveis()));
+  let abas=[["despesas","Despesas"],["receitas","Receitas"],["transferencias","Transfs"]];
+  abas=abas.filter(([k])=>(k==="despesas"&&modOn("despesas"))||(k==="receitas"&&modOn("receitas"))||(k==="transferencias"&&contasVisiveis()));
+  if(!abas.length)abas=[["despesas","Despesas"]];
   if(!abas.find(([k])=>k===abaTx))abaTx=abas[0][0];
-  let lista=doPerfil(state.transacoes).filter(t=>filtroStatus==="pendentes"?!t.pago&&t.data.slice(0,7)<=mesAtual:t.data.slice(0,7)===mesAtual);
-  if(abaTx==="despesas")lista=lista.filter(t=>t.tipo==="despesa");
-  if(abaTx==="receitas")lista=lista.filter(t=>t.tipo==="receita");
-  if(abaTx==="transferencias")lista=lista.filter(t=>t.tipo==="transferencia");
+  const buscando=!!busca.trim(), comDatas=!!(txDe||txAte);
+  let lista=doPerfil(state.transacoes).filter(t=>{
+    if(comDatas)return (!txDe||t.data>=txDe)&&(!txAte||t.data<=txAte);
+    if(buscando)return true; // busca faz a função do antigo Extrato: todo o histórico
+    return filtroStatus==="pendentes"?!t.pago&&t.data.slice(0,7)<=mesAtual:t.data.slice(0,7)===mesAtual;
+  });
+  if(!buscando){
+    if(abaTx==="despesas")lista=lista.filter(t=>t.tipo==="despesa");
+    if(abaTx==="receitas")lista=lista.filter(t=>t.tipo==="receita");
+    if(abaTx==="transferencias")lista=lista.filter(t=>t.tipo==="transferencia");
+  }
   if(filtroStatus==="pendentes")lista=lista.filter(t=>!t.pago);
   if(filtroStatus==="efetivados")lista=lista.filter(t=>t.pago);
-  if(busca)lista=lista.filter(t=>(t.descricao+" "+catLabel(t.categoriaId)+" "+(t.tags||[]).join(" ")).toLowerCase().includes(busca.toLowerCase()));
+  if(buscando){
+    const q=busca.trim().toLowerCase();
+    lista=lista.filter(t=>{
+      const valoresTxt=[t.valor,...(t.rateio?t.rateio.map(r=>r.valor):[])].map(v=>fmt(Math.abs(v))+" "+Math.abs(v).toFixed(2).replace(".",",")).join(" ");
+      const texto=(t.descricao+" "+catLabel(t.categoriaId)+" "+(t.rateio?t.rateio.map(r=>catLabel(r.categoriaId)).join(" "):"")+" "+(t.tags||[]).join(" ")+" "+contaNome(t.contaId)+" "+cartaoNome(t.cartaoId||t.faturaCartaoId)+" "+(t.criadoPor||"")+" "+valoresTxt).toLowerCase();
+      return texto.includes(q);
+    });
+  }
   lista.sort((a,b)=>b.data.localeCompare(a.data));
   const doMes=doPerfil(state.transacoes).filter(t=>t.data.slice(0,7)===mesAtual);
   const receitasMes=doMes.filter(t=>t.tipo==="receita").reduce((s,t)=>s+t.valor,0);
   const despesasMes=doMes.filter(t=>t.tipo==="despesa").reduce((s,t)=>s+t.valor,0);
-  return `${headerPerfil()}<h2>Transações</h2>
+  const filtroAtivo=buscando||comDatas||filtroStatus!=="todos";
+  const filtroTexto=[buscando?'busca em todo o histórico':'',
+    comDatas?`de ${txDe?fmtDataBR(txDe):"início"} até ${txAte?fmtDataBR(txAte):"hoje"}`:'',
+    filtroStatus==="pendentes"?(comDatas||buscando?"só pendentes":"pendentes acumulados até o mês"):filtroStatus==="efetivados"?"só efetivados":""]
+    .filter(Boolean).join(" • ");
+  return `${headerPerfil()}
+  <div class="tx-head"><h2>Transações</h2>${mesNav()}</div>
   <div class="tx-topo">
     <div><div class="lab">Saldo do perfil</div><div class="val">${fmt(saldoPerfil(state.activeProfileId,mesAtual))}</div></div>
     <div><div class="lab">Receitas do mês</div><div class="val pos">+ ${fmt(receitasMes)}</div></div>
     <div><div class="lab">Despesas do mês</div><div class="val neg">− ${fmt(despesasMes)}</div></div>
   </div>
-  ${mesNav()}
-  <input placeholder="Buscar lançamento ou categoria…" value="${esc(busca)}" oninput="busca=this.value;render(true)">
-  <div class="tabs">${abas.map(([k,l])=>`<button class="${abaTx===k?"ativo":""}" onclick="trocarAbaTx('${k}')">${l}</button>`).join("")}</div>
-  <div class="status-chips"><span class="lab">Status:</span>${[["todos","Todos"],["efetivados","✓ Efetivados"],["pendentes","◷ Pendentes"]].map(([k,l])=>`<button class="${filtroStatus===k?"ativo":""}" onclick="trocarStatusTx('${k}')">${l}</button>`).join("")}</div>
-  ${filtroStatus!=="todos"?`<div class="filtro-chip">Mostrando só lançamentos ${filtroStatus==="pendentes"?"pendentes (acumulados até o mês)":"efetivados do mês"}<button onclick="trocarStatusTx('todos')">Limpar filtro</button></div>`:""}
-  ${modOn("relatorios")?`<button class="btn sec" onclick="ir('relatorios')">📑 Relatórios / extrato com filtros</button>`:""}
-  ${chipsAgrupar(agruparTx,"trocarAgruparTx")}
-  ${lista.length?(agruparTx==="cronologico"?lista.map(txHTML).join(""):agruparItens(lista.map(t=>({t,valor:t.valor})),agruparTx).map(g=>grupoHTML(g,agruparTx,"tx",({t})=>txHTML(t))).join("")):`<p class="muted">Nenhum lançamento ${filtroStatus==="pendentes"?"pendente até este mês":filtroStatus==="efetivados"?"efetivado neste mês":"neste mês"}.</p>`}`;
+  <input class="tx-busca" placeholder="Buscar em tudo: nome, categoria ou valor…" value="${esc(busca)}" oninput="busca=this.value;render(true)">
+  <div class="tx-chips">${abas.map(([k,l])=>`<button class="${!buscando&&abaTx===k?"ativo":""}" onclick="trocarAbaTx('${k}')">${l}</button>`).join("")}<span class="sep"></span>${[["todos","Todos"],["efetivados","✓ Efetivados"],["pendentes","◷ Pendentes"]].map(([k,l])=>`<button class="st ${filtroStatus===k?"ativo":""}" onclick="trocarStatusTx('${k}')">${l}</button>`).join("")}</div>
+  <div class="tx-datas">
+    <div><label>De</label><input type="date" value="${esc(txDe)}" onchange="txSetData('de',this.value)"></div>
+    <div><label>Até</label><input type="date" value="${esc(txAte)}" onchange="txSetData('ate',this.value)"></div>
+  </div>
+  <div class="tx-ferramentas">
+    <select aria-label="Agrupar lançamentos" onchange="trocarAgruparTx(this.value)">
+      <option value="cronologico" ${agruparTx==="cronologico"?"selected":""}>Cronológico</option>
+      <option value="cartao" ${agruparTx==="cartao"?"selected":""}>Por cartão</option>
+      <option value="categoria" ${agruparTx==="categoria"?"selected":""}>Por categoria</option>
+    </select>
+    <div class="tx-export"><span>⬇ Exportar</span><button onclick="exportarTxRecorte('pdf')">PDF</button><button onclick="exportarTxRecorte('csv')">CSV</button></div>
+  </div>
+  ${filtroAtivo?`<div class="tx-filtro-linha"><span>Mostrando: ${esc(filtroTexto)} • ${lista.length} lançamento(s)</span><button onclick="txLimparFiltros()">Limpar</button></div>`:""}
+  ${lista.length?(agruparTx==="cronologico"?lista.map(txHTML).join(""):agruparItens(lista.map(t=>({t,valor:t.valor})),agruparTx).map(g=>grupoHTML(g,agruparTx,"tx",({t})=>txHTML(t))).join("")):`<p class="muted">Nenhum lançamento com esses filtros.</p>`}`;
 }
 function viewCartoes(){
   const cartoes=doPerfil(state.cartoes).filter(c=>!c.arquivada);
@@ -2111,7 +2186,7 @@ async function executarLimparAparelho(){
     s.migracaoConfirmadaPara=usuario.id;s.migracaoConfirmada=true;
     s.migracaoPendente=false;s.trocaContaPendente=null;
   }
-  relFiltro=null;busca="";filtroStatus="todos";abaTx="despesas";cartaoMesSel=null;
+  relFiltro=null;busca="";filtroStatus="todos";abaTx="despesas";cartaoMesSel=null;txDe="";txAte="";
   mesAtual=hojeISO().slice(0,7);agruparTx="cronologico";gruposAbertos.clear();uiScrollRestaurar=0;
   syncSnapshot=syncFoto();salvar();fecharModal();
   // Cache do PWA também sai; o service worker baixa a versão atual de novo.
@@ -3245,7 +3320,7 @@ async function aparelhoDefinirLimite(){
   }catch(e){alert("Não foi possível aplicar o limite: "+e.message);}
 }
 
-const APP_VERSAO="financas-v35-20261227";
+const APP_VERSAO="financas-v36-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -6062,7 +6137,7 @@ function aplicarBackup(dados){
   state=normalizar(dados);
   salvar();
   // Estado recarregado: filtros e navegação voltam ao padrão.
-  relFiltro=null;busca="";filtroStatus="todos";abaTx="despesas";cartaoMesSel=null;
+  relFiltro=null;busca="";filtroStatus="todos";abaTx="despesas";cartaoMesSel=null;txDe="";txAte="";
   ir("resumo");
 }
 function restaurarBackupArquivo(input){
@@ -8391,7 +8466,7 @@ function duplicarTx(id,quando){if(!exigirEdicaoPerfil())return;
   state.transacoes.splice(indice+1,0,copia);salvar();
   // Leva a tela até a cópia (mês/aba/filtro dela) e destaca: duplicar em
   // silêncio, com a cópia idêntica ou fora do recorte, parecia não funcionar.
-  view="transacoes";mesAtual=copia.data.slice(0,7);busca="";filtroStatus="todos";
+  view="transacoes";mesAtual=copia.data.slice(0,7);busca="";filtroStatus="todos";txDe="";txAte="";
   abaTx=copia.tipo==="receita"?"receitas":copia.tipo==="transferencia"?"transferencias":"despesas";
   destaqueTxId=copia.id;render();
   const linha=document.querySelector('[data-tx-id="'+copia.id+'"]');
