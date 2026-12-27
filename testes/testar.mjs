@@ -84,6 +84,27 @@ for (const pag of paginas) {
 check("sem chave service_role (só menção em comentário)", !/service_role["']?\s*[:=]\s*["'][A-Za-z0-9._-]{20,}/.test(index));
 check("sem chave privada", !/-----BEGIN (RSA |EC )?PRIVATE KEY-----/.test(index));
 
+// 8. Ferramentas v37: performance, acessibilidade, segurança, SEO/social
+check("busca com debounce (sem render por tecla)", index.includes("buscaDebounce()") && !index.includes('oninput="busca=this.value;render(true)"'));
+check("relatórios busca/valor com debounce", index.includes("relSetDebounce('busca'") && index.includes("relSetDebounce('valor'"));
+check("datas com rótulo acessível", (index.match(/aria-label="Data (inicial|final)/g) || []).length >= 4);
+check("h1 acessível presente", index.includes('<h1 class="sr-only">'));
+check("contraste botão tema escuro (--on-accent)", index.includes("--on-accent:#06231f") && index.includes("color:var(--on-accent,#fff)"));
+check("sem transbordo datas 360px (minmax)", index.includes("grid-template-columns:minmax(0,1fr) minmax(0,1fr)"));
+check("alvos do mês >= 44px", index.includes(".mesnav button{min-width:44px"));
+check("referrer policy", index.includes('name="referrer" content="strict-origin-when-cross-origin"'));
+check("preconnect Supabase", index.includes('rel="preconnect" href="https://udypjodxprkhfqdfmedm.supabase.co"'));
+check("og/twitter no app", index.includes('property="og:image"') && index.includes('name="twitter:card"'));
+for (const pag of ["divulgacao.html","funcoes.html","demonstracao.html","duvidas.html","acesso.html"]) {
+  const html = ler(pag);
+  check(`${pag}: canonical absoluto`, html.includes('rel="canonical" href="https://giltonvasconcelos.github.io/app-financas/'));
+  check(`${pag}: og:image PNG absoluto`, html.includes('property="og:image" content="https://giltonvasconcelos.github.io/app-financas/icons/icon-512.png"'));
+}
+check("landing com dados estruturados", ler("divulgacao.html").includes("application/ld+json"));
+check("robots.txt presente", existsSync(join(base, "robots.txt")));
+check("sitemap.xml presente", existsSync(join(base, "sitemap.xml")));
+check("sem rastreador de terceiros", !/gtag|google-analytics|plausible|umami|sentry/i.test(index));
+
 console.log(`Testes: ${ok} ok, ${falhas.length} falha(s)`);
 falhas.forEach(f => console.log("  ✗ " + f));
 process.exit(falhas.length ? 1 : 0);
