@@ -2632,6 +2632,7 @@ function syncCabecalhos(){
   const s=syncEstado();
   return {"apikey":SYNC_CONFIG.anonKey,
     "Authorization":"Bearer "+((s.sessao&&s.sessao.access_token)||SYNC_CONFIG.anonKey),
+    "x-financas-aparelho":aparelhoIdInstalacao(),
     "Content-Type":"application/json"};
 }
 async function syncRenovarSessao(forcar){
@@ -2744,7 +2745,241 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v32-20261227";
+
+/* ---------- Aparelhos conectados / instalações (v33) ----------
+   Cada navegador/instalação ganha um código aleatório próprio, guardado
+   fora dos dados financeiros e fora do backup: restaurar backup em outro
+   navegador não clona a identidade, e limpar os dados do app neste
+   navegador mantém a mesma instalação. Sem IP, localização ou
+   fingerprint: só tipo/sistema/navegador aproximados pelo user-agent,
+   nome editável e primeiro/último acesso. A lista e o limite moram no
+   servidor (sessao-aparelhos/02-criar-controle-aparelhos.sql); sem esse
+   SQL, o app mostra este aparelho e continua sincronizando. */
+const APARELHO_ID_KEY="financasInstalacaoId";
+const APARELHO_NOME_KEY="financasAparelhoNome";
+const APARELHO_REATIVAR_KEY="financasAparelhoReativar";
+function aparelhoIdInstalacao(){
+  try{
+    let id=localStorage.getItem(APARELHO_ID_KEY);
+    if(!ehUuid(id)){id=uid();localStorage.setItem(APARELHO_ID_KEY,id);}
+    return id;
+  }catch(e){
+    const s=syncEstado();if(!ehUuid(s.deviceId))s.deviceId=uid();return s.deviceId;
+  }
+}
+function aparelhoInfo(){
+  const ua=navigator.userAgent||"";
+  const sistema=/Android/i.test(ua)?"Android":/iPhone|iPad|iPod/i.test(ua)?"iOS":
+    /Windows/i.test(ua)?"Windows":/Mac OS X|Macintosh/i.test(ua)?"macOS":
+    /CrOS/i.test(ua)?"ChromeOS":/Linux/i.test(ua)?"Linux":"Sistema não identificado";
+  const navegador=/Edg\//i.test(ua)?"Edge":/OPR\//i.test(ua)?"Opera":
+    /SamsungBrowser/i.test(ua)?"Samsung Internet":/Firefox\//i.test(ua)?"Firefox":
+    /Chrome\//i.test(ua)?"Chrome":/Safari\//i.test(ua)?"Safari":"Navegador";
+  const tipo=/iPad|Tablet/i.test(ua)||(sistema==="Android"&&!/Mobile/i.test(ua))?"Tablet":
+    /Mobi|iPhone|iPod|Android/i.test(ua)?"Celular":"Computador";
+  const instalado=!!((window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||
+    navigator.standalone===true);
+  let nome="";
+  try{nome=localStorage.getItem(APARELHO_NOME_KEY)||"";}catch(e){}
+  const nomePadrao=tipo+" "+sistema+" · "+navegador+(instalado?" (instalado)":"");
+  return {id:aparelhoIdInstalacao(),tipo,sistema,navegador,instalado,
+    nome:nome||nomePadrao,nomePadrao,versao:APP_VERSAO};
+}
+function aparelhosEstado(){
+  const s=syncEstado();
+  if(!s.aparelhos||typeof s.aparelhos!=="object")s.aparelhos={};
+  return s.aparelhos;
+}
+async function aparelhoRpc(nome,args){
+  await syncRenovarSessao(false);
+  const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/rpc/"+nome,{
+    method:"POST",headers:syncCabecalhos(),body:JSON.stringify(args||{})});
+  const texto=await resp.text();
+  let corpo=null;try{corpo=texto?JSON.parse(texto):null;}catch(e){}
+  if(!resp.ok){
+    const erro=new Error((corpo&&(corpo.message||corpo.hint||corpo.details))||
+      texto||("HTTP "+resp.status));
+    erro.status=resp.status;throw erro;
+  }
+  return corpo;
+}
+function aparelhoSqlAusente(e){
+  return e&&(e.status===404||e.status===400)&&
+    /registrar_aparelho|listar_aparelhos|conta_aparelhos|schema cache|Could not find/i.test(e.message||"");
+}
+async function aparelhoRegistrar(opcoes){
+  const s=syncEstado(),u=s.usuario,info=aparelhoInfo(),st=aparelhosEstado();
+  if(!SYNC_ATIVO||!u||!u.id||!s.sessao)return {status:"sem-login"};
+  const agora=Date.now();
+  if(!(opcoes&&opcoes.forcar)&&st.uid===u.id&&st.ultimoRegistro&&
+     agora-st.ultimoRegistro<5*60000&&st.statusAtual)
+    return {status:st.statusAtual,resumo:st.resumo,cache:true};
+  let reativar=false;
+  try{reativar=localStorage.getItem(APARELHO_REATIVAR_KEY)==="1";}catch(e){}
+  const perfil=perfilAtivo();
+  try{
+    const resumo=await aparelhoRpc("registrar_aparelho",{
+      p_aparelho:info.id,p_nome:info.nome,p_tipo:info.tipo,p_sistema:info.sistema,
+      p_navegador:info.navegador,p_instalado:info.instalado,p_versao:info.versao,
+      p_perfil:perfil&&ehUuid(perfil.id)?perfil.id:null,p_reativar:reativar});
+    st.uid=u.id;st.resumo=resumo;st.ultimoRegistro=agora;
+    st.statusAtual=resumo&&resumo.status_atual;st.indisponivel=false;delete st.erro;
+    if(st.statusAtual==="ativo"){
+      delete s.aparelhoBloqueado;
+      try{localStorage.removeItem(APARELHO_REATIVAR_KEY);}catch(e){}
+    }else if(st.statusAtual){
+      s.aparelhoBloqueado={status:st.statusAtual,em:new Date().toISOString(),
+        email:u.email||"",aparelho:info.nome};
+      if(st.statusAtual==="revogado"){
+        // Desconectado de outro aparelho: encerra a sessão local. Os
+        // dados continuam neste aparelho; entrar de novo reativa.
+        s.sessao=null;s.usuario=null;s.donoApp=false;s.donoUserId=null;
+        entradaSim="fora";
+      }
+    }
+    salvar();
+    return {status:st.statusAtual,resumo};
+  }catch(e){
+    st.uid=u.id;st.ultimoRegistro=agora;st.erro=e.message;
+    st.indisponivel=aparelhoSqlAusente(e);
+    if(st.indisponivel)st.statusAtual="indisponivel";
+    salvar();
+    return {status:st.indisponivel?"indisponivel":"erro",erro:e.message};
+  }
+}
+async function aparelhosAtualizar(){
+  const r=await aparelhoRegistrar({forcar:true});
+  if(r.status==="erro")alert("Não foi possível atualizar os aparelhos: "+r.erro);
+  render();
+}
+function aparelhoDataHora(v){
+  if(!v)return "—";
+  const d=new Date(v);if(isNaN(d))return "—";
+  return d.toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric",
+    hour:"2-digit",minute:"2-digit"});
+}
+function aparelhosHTML(){
+  const s=syncEstado(),u=s.usuario,info=aparelhoInfo(),st=aparelhosEstado();
+  const bloqueado=s.aparelhoBloqueado;
+  const avisoBloqueio=bloqueado?`<div class="aviso" style="margin-top:12px">🚫 <strong>Este aparelho foi ${bloqueado.status==="revogado"?"desconectado":"bloqueado pelo limite de aparelhos"}.</strong>
+    A sincronização está pausada aqui; os dados deste aparelho não foram apagados.
+    ${bloqueado.status==="revogado"?"Entre de novo com a sua conta para reativar este aparelho.":
+      "Revogue outro aparelho abaixo ou aumente o limite para liberar este."}</div>`:"";
+  if(!u||!u.id)return avisoBloqueio;
+  const resumo=st.uid===u.id?st.resumo:null;
+  let corpo="";
+  if(st.indisponivel&&st.uid===u.id){
+    corpo=`<p class="muted">Este aparelho: <strong style="color:#fff">${esc(info.nome)}</strong>
+      (${esc(info.tipo)} · ${esc(info.sistema)} · ${esc(info.navegador)}${info.instalado?" · instalado":""}),
+      código <strong>${esc(info.id.slice(0,8))}</strong>.</p>
+      <p class="muted">⚠️ A lista de aparelhos ainda não foi ligada no servidor
+      (SQL guiado pendente). A sincronização continua normalmente; depois do SQL,
+      cada celular, computador e navegador aparece aqui para renomear ou desconectar.</p>
+      <button class="btn sec" onclick="aparelhoRenomear('${info.id}')">✏️ Nomear este aparelho</button>`;
+  }else if(!resumo){
+    corpo=`<p class="muted">Veja quantas instalações estão conectadas à sua conta,
+      nomeie cada celular/computador/navegador e desconecte o que não reconhecer.</p>
+      <button class="btn sec" onclick="aparelhosAtualizar()">📱 Carregar aparelhos conectados</button>`;
+  }else{
+    const lista=(resumo.aparelhos||[]).slice().sort((a,b)=>
+      (b.aparelho_id===info.id)-(a.aparelho_id===info.id)||
+      String(b.ultimo_acesso||"").localeCompare(String(a.ultimo_acesso||"")));
+    const limite=resumo.limite;
+    const opcoesLimite=["",1,2,3,4,5,10,20];
+    if(limite&&!opcoesLimite.includes(limite))opcoesLimite.push(limite);
+    const perfis=(resumo.perfis||[]).map(p=>esc(p.nome)+" ("+
+      esc({dono:"dono",editor:"editor",leitor:"leitor"}[p.papel]||p.papel||"membro")+")").join(" · ");
+    corpo=`<p style="margin-top:8px"><strong>${resumo.ativos_30d??resumo.ativos??0} ativo(s) nos últimos 30 dias</strong>
+      · ${resumo.ativos??0} liberado(s) · ${resumo.registrados??lista.length} registrado(s)
+      ${limite?"· limite de "+limite:"· sem limite"}</p>
+      <p class="muted">Conta: <strong style="color:#fff">${esc(u.email||"")}</strong><br>
+      Perfis desta conta: ${perfis||"nenhum perfil sincronizado ainda"}</p>
+      <label>Limite de aparelhos liberados
+        <select id="aparelho-limite">${opcoesLimite.map(v=>
+          `<option value="${v}" ${String(limite??"")===String(v)?"selected":""}>${v===""?"Sem limite":v+" aparelho(s)"}</option>`).join("")}</select></label>
+      <button class="btn sec" onclick="aparelhoDefinirLimite()">Aplicar limite</button>
+      <p class="muted" style="font-size:.85rem">Baixar o limite não derruba quem já está ativo:
+      só bloqueia a próxima instalação até revogar outra ou aumentar o limite.</p>
+      ${lista.map(a=>{
+        const atual=a.aparelho_id===info.id;
+        const selo=a.status==="ativo"?"✅ Liberado":a.status==="revogado"?"🚫 Desconectado":"⏸️ Bloqueado pelo limite";
+        return `<div style="border:1px solid rgba(128,128,128,.4);border-radius:14px;padding:12px;margin-top:10px">
+          <strong>${a.tipo==="Celular"?"📱":a.tipo==="Tablet"?"📱":"💻"} ${esc(a.nome||"Aparelho")}</strong>
+          <br>${atual?'<span class="badge">este aparelho</span> ':""}<span class="badge">${selo}</span>
+          <p class="muted" style="margin-top:6px">${esc(a.tipo||"Aparelho")} · ${esc(a.sistema||"")} · ${esc(a.navegador||"")}
+          ${a.instalado?" · instalado":" · navegador"} · código ${esc(String(a.aparelho_id||"").slice(0,8))}<br>
+          Primeiro acesso: ${aparelhoDataHora(a.primeiro_acesso)}<br>
+          Último acesso: ${aparelhoDataHora(a.ultimo_acesso)}
+          ${a.ultimo_perfil_nome?"<br>Último perfil aberto: <strong style=\"color:#fff\">"+esc(a.ultimo_perfil_nome)+"</strong>":""}
+          ${a.versao_app?"<br>Versão do app: "+esc(a.versao_app):""}</p>
+          <button class="btn sec" onclick="aparelhoRenomear('${a.aparelho_id}')">✏️ Renomear</button>
+          ${a.status==="ativo"?`<button class="btn danger" onclick="aparelhoRevogar('${a.aparelho_id}',${atual})">${atual?"🔌 Desconectar este aparelho":"🔌 Revogar / desconectar"}</button>`:""}
+          ${a.status!=="ativo"?`<button class="btn sec" onclick="aparelhoRemoverRegistro('${a.aparelho_id}')">🗑️ Remover registro</button>`:""}
+        </div>`;}).join("")}
+      <button class="btn sec" onclick="aparelhosAtualizar()">🔄 Atualizar lista</button>
+      <p class="muted" style="font-size:.85rem">Revogar pausa a sincronização daquele aparelho e
+      encerra a sessão registrada dele; não apaga os dados guardados lá. Para apagar um
+      aparelho perdido, use também “Limpar este aparelho/app” nele, se tiver acesso.</p>`;
+  }
+  return `${avisoBloqueio}<div style="margin-top:16px">
+    <h3 style="margin:0 0 4px">📱 Aparelhos conectados</h3>${corpo}</div>`;
+}
+async function aparelhoRenomear(id){
+  const info=aparelhoInfo(),st=aparelhosEstado();
+  const atual=((st.resumo&&st.resumo.aparelhos)||[]).find(a=>a.aparelho_id===id);
+  const nome=prompt("Nome deste aparelho (ex.: Celular Gilton, PC de casa):",
+    (atual&&atual.nome)||(id===info.id?info.nome:""));
+  if(nome===null)return;
+  const limpo=nome.trim().slice(0,60);
+  if(!limpo)return alert("Nome vazio — nada mudou.");
+  if(id===info.id){try{localStorage.setItem(APARELHO_NOME_KEY,limpo);}catch(e){}}
+  if(st.indisponivel){render();return;}
+  try{
+    st.resumo=await aparelhoRpc("renomear_aparelho",{p_aparelho:id,p_nome:limpo});
+    salvar();render();
+  }catch(e){alert("Não foi possível renomear: "+e.message);}
+}
+async function aparelhoRevogar(id,atual){
+  if(!confirm(atual
+    ?"Desconectar ESTE aparelho da conta?\n\nA sincronização pausa aqui e a sessão é encerrada. Os dados continuam neste aparelho; entrar de novo reativa."
+    :"Revogar/desconectar esse aparelho?\n\nEle para de sincronizar e a sessão registrada dele é encerrada. Os dados guardados lá não são apagados."))return;
+  try{
+    const st=aparelhosEstado();
+    st.resumo=await aparelhoRpc("revogar_aparelho",{p_aparelho:id});
+    st.ultimoRegistro=0;
+    if(atual){
+      const s=syncEstado(),info=aparelhoInfo();
+      s.aparelhoBloqueado={status:"revogado",em:new Date().toISOString(),
+        email:(s.usuario&&s.usuario.email)||"",aparelho:info.nome};
+      s.sessao=null;s.usuario=null;s.donoApp=false;s.donoUserId=null;entradaSim="fora";
+    }
+    salvar();render();
+    alert(atual?"Este aparelho foi desconectado. Entre de novo para reativar."
+      :"Aparelho revogado. Ele para de sincronizar ao abrir/conectar.");
+  }catch(e){alert("Não foi possível revogar: "+e.message);}
+}
+async function aparelhoRemoverRegistro(id){
+  if(!confirm("Remover este registro da lista?\n\nSe esse aparelho entrar de novo, ele volta como nova instalação e conta no limite."))return;
+  try{
+    const st=aparelhosEstado();
+    st.resumo=await aparelhoRpc("remover_aparelho",{p_aparelho:id});
+    salvar();render();
+  }catch(e){alert("Não foi possível remover: "+e.message);}
+}
+async function aparelhoDefinirLimite(){
+  const campo=document.getElementById("aparelho-limite");
+  const limite=campo&&campo.value?parseInt(campo.value,10):null;
+  try{
+    const st=aparelhosEstado();
+    st.resumo=await aparelhoRpc("definir_limite_aparelhos",{p_limite:limite});
+    st.ultimoRegistro=0;salvar();
+    await aparelhoRegistrar({forcar:true});render();
+    alert(limite?"Limite de "+limite+" aparelho(s) aplicado. Quem já está ativo continua; a próxima instalação além do limite fica bloqueada."
+      :"Limite removido: novas instalações entram sem bloqueio por quantidade.");
+  }catch(e){alert("Não foi possível aplicar o limite: "+e.message);}
+}
+
+const APP_VERSAO="financas-v33-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -3061,6 +3296,14 @@ function syncAgora(opcoes){
     }
     s.sincronizando=true;salvar();render();
     try{
+      const ap=await aparelhoRegistrar();
+      if(ap.status==="revogado"||ap.status==="bloqueado_limite"){
+        syncRegistrarErro(ap.status==="revogado"
+          ?"Este aparelho foi desconectado da conta. Entre de novo para reativar; os dados locais foram preservados."
+          :"Limite de aparelhos atingido: esta instalação está bloqueada. Revogue outro aparelho ou aumente o limite em Conta e sincronização.");
+        salvar();render();
+        return {ok:false,motivo:"aparelho-"+ap.status,fila:s.fila.length};
+      }
       await syncVerificarDono();
       // Envio com falha NÃO pode bloquear o download: era um caminho em
       // que o reparo (pull completo) nunca rodava e o saldo divergente
@@ -3153,6 +3396,7 @@ async function syncConfirmarCodigoEmail(email,codigo){
   s.sessao={access_token:sessao.access_token,refresh_token:sessao.refresh_token,
     expiraEm:Date.now()+1000*(sessao.expires_in||3600)};
   if(sessao.user)s.usuario={id:sessao.user.id,email:sessao.user.email};
+  try{localStorage.setItem(APARELHO_REATIVAR_KEY,"1");}catch(e){}
   syncAoEntrar();salvar();syncVerificarDono();instalarAposLogin();
   return {entrou:true};
 }
@@ -3201,6 +3445,7 @@ function syncCapturarSessao(){
     expiraEm:Date.now()+1000*(parseInt(p.get("expires_in"),10)||3600)};
   try{const jwt=JSON.parse(atob(p.get("access_token").split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));
     s.usuario={id:jwt.sub,email:jwt.email||""};}catch(e){}
+  try{localStorage.setItem(APARELHO_REATIVAR_KEY,"1");}catch(e){}
   syncAoEntrar();
   history.replaceState(null,"",location.pathname);
   salvar();instalarAposLogin();
@@ -3346,6 +3591,7 @@ function viewEntrada(){
       ${syncFilaDiagnosticoHTML()}${syncFilaLimpaHTML()}
       <button class="btn danger" onclick="formLimparAparelho()">🧹 Limpar este aparelho/app</button>
       <p class="muted" style="margin-top:6px;font-size:.85rem">Limpa dados e fila órfã só deste aparelho, com backup obrigatório. Não apaga o servidor nem outros aparelhos.</p>`}
+      ${aparelhosHTML()}
       <button class="btn sec" onclick="entradaSair()">Sair da conta</button>
       <p class="muted" style="margin-top:10px;font-size:.85rem">Sair não apaga nada: os dados continuam neste aparelho e na sua conta.</p>
       <p class="muted" style="margin-top:4px;font-size:.75rem">Versão do app: ${APP_VERSAO}</p>
@@ -3358,7 +3604,7 @@ function viewEntrada(){
       <button class="btn" onclick="simEntrada('dentro')">Simular reconectar</button>
     </div>`;
   }
-  return `${headerPerfil()}<h2>👤 Conta e sincronização</h2>${selo}${conviteBannerHTML()}${corpo}
+  return `${headerPerfil()}<h2>👤 Conta e sincronização</h2>${selo}${conviteBannerHTML()}${!usuario?aparelhosHTML():""}${corpo}
   <div class="card"><strong>Como funciona, sem complicação</strong>
   <div class="conta-passos">
     <div class="conta-passo"><span class="n">1</span><p><strong>Entre do seu jeito.</strong> Google ou código enviado ao seu e-mail — sem criar mais uma senha.</p></div>
@@ -5730,6 +5976,11 @@ async function aceitarConviteEmail(){
       return alert("Confirme a migração dos dados deste aparelho para a sua conta antes de aceitar o convite.");
     }
   }
+  const apConvite=await aparelhoRegistrar({forcar:true});
+  if(apConvite.status==="revogado"||apConvite.status==="bloqueado_limite")
+    return alert(apConvite.status==="revogado"
+      ?"Este aparelho foi desconectado. Entre de novo para reativar antes de aceitar o convite."
+      :"Limite de aparelhos atingido. Revogue outro aparelho ou aumente o limite em Conta e sincronização antes de aceitar o convite.");
   try{
     const perfilId=await conviteRequisicao("/rest/v1/rpc/aceitar_convite",{
       method:"POST",body:JSON.stringify({p_token:s.convitePendente.token})});
