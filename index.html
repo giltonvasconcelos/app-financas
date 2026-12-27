@@ -1028,13 +1028,14 @@ function trocarAbaTx(k){abaTx=k;render();}
 function trocarStatusTx(k){filtroStatus=k;render();}
 function semPerfil(){return `<h1>Finanças</h1><p class="muted" style="margin-top:10px">Crie seu primeiro perfil para começar.</p><button class="btn" onclick="formPerfil()">+ Novo perfil</button>`;}
 function viewPerfis(){
+  perfisAtualizarMembros();
   const cards=state.perfis.map(p=>{
     const papel=papelNoPerfil(p);
-    const rotulo=papel==="dono"?"👑 Dono":papel==="editor"?"✏️ Editor":"👁️ Somente leitura";
+    const rotulo="Você: "+(papel==="dono"?"👑 Dono":papel==="editor"?"✏️ Editor":papel==="sem-acesso"?"🚫 Sem acesso":"👁️ Somente leitura");
     return `<div class="card" style="padding:6px 14px">
     <button class="perfil-card ${p.id===state.activeProfileId?"ativo":""}" style="width:100%" onclick="trocarPerfil('${p.id}')">
     <span class="avatar" style="background:${p.cor}">${esc(p.nome.charAt(0).toUpperCase())}</span>
-    <span><strong>${esc(p.nome)}</strong> <span class="papel-selo">${rotulo}</span><br><span class="muted">${esc(membrosExibicao(p).map(m=>m.nome).join(" + "))} • ${esc(p.tipo)}</span>
+    <span><strong>${esc(p.nome)}</strong> <span class="papel-selo">${rotulo}</span><br><span class="muted">${esc(membrosCardTexto(p))} • ${esc(p.tipo)}</span>
     ${p.id===state.activeProfileId?'<br><span style="color:var(--accent2);font-weight:700">● perfil ativo</span>':""}</span>
     <span class="saldo-p">${fmt(saldoPerfil(p.id,mesAtual))}</span></button>
     <div class="convite-acoes" style="padding:0 0 10px">
@@ -1773,6 +1774,7 @@ function syncParaRemoto(colecao,e){
   if(colecao==="transacoes"&&out.criado_por&&!ehUuid(out.criado_por))out.criado_por=null;
   if(colecao==="categorias"&&out.pai_id&&
      !(state.categorias||[]).some(c=>c.id===out.pai_id&&c.perfilId===e.perfilId))out.pai_id=null;
+  if(colecao==="perfis"&&Array.isArray(extra.membros))extra.membros=extra.membros.filter(m=>!m.userId);
   if(colecao!=="orcamentos")out.extra=extra;
   out.atualizado_em=e.atualizadoEm||new Date().toISOString();
   out.excluido_em=null;
@@ -2069,6 +2071,11 @@ function syncMesclar(colecao,remotos){
     }else if(i>=0){
       const novoLocal=syncParaLocal(colecao,r);
       if(colecao==="perfis"&&local.papelAtual)novoLocal.papelAtual=local.papelAtual;
+      if(colecao==="perfis"){
+        const reaisLocais=(local.membros||[]).filter(m=>m.userId);
+        const locaisRemotos=(novoLocal.membros||[]).filter(m=>!m.userId);
+        novoLocal.membros=reaisLocais.concat(locaisRemotos);
+      }
       lista[i]=novoLocal;
     }
     else lista.push(syncParaLocal(colecao,r));
@@ -2175,7 +2182,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v27-20261227";
+const APP_VERSAO="financas-v28-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -5014,6 +5021,32 @@ function membrosExibicao(p){
   lista.forEach(m=>{if(!out.some(o=>nomeContidoPessoa(m.nome,o.nome)||
     (m.email&&o.email&&String(m.email).toLowerCase()===String(o.email).toLowerCase())))out.push(m);});
   return out;
+}
+let perfisMembrosRefreshEm=0;
+function perfisAtualizarMembros(){
+  const u=usuarioAtualSync();
+  if(!SYNC_ATIVO||!u||Date.now()-perfisMembrosRefreshEm<30000)return;
+  perfisMembrosRefreshEm=Date.now();
+  conviteAtualizarMembros().then(()=>{salvar();if(view==="perfis")render();}).catch(()=>{});
+}
+function membrosCardTexto(p){
+  const u=usuarioAtualSync(), papel=papelNoPerfil(p);
+  const rot={dono:"dono",editor:"editor",leitor:"leitor"};
+  const ordem={dono:0,editor:1,leitor:2};
+  const reais=(p.membros||[]).filter(m=>m.userId)
+    .sort((a,b)=>(ordem[a.papel]??3)-(ordem[b.papel]??3));
+  // Dono/editor real ainda não conferido no servidor não pode sumir do card
+  // nem deixar um nome local parecendo o único membro/dono do perfil.
+  if(u&&["dono","editor","leitor"].includes(papel)&&!reais.some(m=>m.userId===u.id))
+    reais.push({nome:"Você",papel,userId:u.id});
+  const partes=reais.map(m=>(m.nome||"Pessoa")+" ("+(rot[m.papel]||m.papel||"membro")+
+    (u&&m.userId===u.id&&m.nome!=="Você"?", você":"")+")");
+  const locais=(p.membros||[]).filter(m=>!m.userId&&
+    !reais.some(r=>nomeContidoPessoa(m.nome,r.nome))&&
+    !(p.membros||[]).some(o=>o!==m&&!o.userId&&nomeContidoPessoa(m.nome,o.nome)&&
+      nomeNormPessoa(o.nome).length>nomeNormPessoa(m.nome).length));
+  locais.forEach(m=>partes.push((m.nome||"Pessoa")+" (nome local)"));
+  return partes.join(" + ")||"sem membros registrados";
 }
 async function conviteAtualizarMembros(){
   const u=usuarioAtualSync();
