@@ -192,7 +192,13 @@ details.mais-info summary{color:var(--accent2);font-weight:700;cursor:pointer;te
 .status-chips .lab{color:var(--muted);font-size:.85rem;font-weight:700;margin-right:2px}
 .status-chips button{background:transparent;border:1.5px solid var(--card2);color:var(--muted);border-radius:999px;padding:7px 14px;font-weight:700;font-size:.88rem}
 .status-chips button.ativo{background:var(--accent2);border-color:var(--accent2);color:#06231f}
-.grupo-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:18px 0 8px;padding:10px 14px;background:var(--card2);border-radius:12px}
+.grupo-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:18px 0 8px;padding:10px 14px;background:var(--card2);border-radius:12px;width:100%;text-align:left;color:inherit}
+.grupo-head .chev-grupo{font-size:1.1rem;color:var(--accent2);flex:none}
+.tx-topo{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:10px 0 4px}
+.tx-topo>div{background:var(--card);border-radius:14px;padding:10px;min-width:0}
+.tx-topo .lab{color:var(--muted);font-size:.78rem}
+.tx-topo .val{font-weight:800;margin-top:3px;overflow-wrap:anywhere}
+@media(max-width:560px){.tx-topo{grid-template-columns:1fr 1fr}.tx-topo>div:first-child{grid-column:1/-1}}
 .grupo-head strong{font-size:1rem}.grupo-head .sub{color:var(--muted);font-size:.82rem;display:block}
 .grupo-head .subtotal{font-weight:800;white-space:nowrap;text-align:right}
 .filtro-chip{display:flex;align-items:center;gap:10px;background:#3d2b17;color:#ffd9a0;border-radius:14px;padding:10px 14px;margin-top:12px;font-size:.9rem}
@@ -489,6 +495,55 @@ function normalizarPlano(s){
 }
 let view="resumo", abaTx="despesas", busca="", mesAtual=hojeISO().slice(0,7), filtroStatus="todos", cartaoMesSel=null;
 let relFiltro=null, agruparTx="cronologico", destaqueTxId=null;
+const gruposAbertos=new Set(); // grupos (cartão/categoria) começam recolhidos: total visível, toque expande
+/* ---------- Retomada de onde parou (pontuação Gilton 27/12/2026) ----------
+   Dados/perfil já persistem em `state`; tela, mês, aba, busca, filtros,
+   agrupamento, grupos expandidos e rolagem viviam só na memória e o app
+   reabria do zero (Resumo + mês atual) quando o Android encerrava o PWA.
+   O estado da tela fica numa chave própria do aparelho — fora de `state`,
+   do backup e da sincronização (cada aparelho retoma o seu lugar). */
+const UI_KEY="financasUI";
+let uiScrollRestaurar=0, uiScrollTimer=null;
+function uiSalvar(){
+  try{
+    if(typeof state!=="undefined"&&state.onboardingPendente)return;
+    localStorage.setItem(UI_KEY,JSON.stringify({
+      view,mesAtual,abaTx,busca,filtroStatus,agruparTx,
+      gruposAbertos:[...gruposAbertos],relFiltro,cartaoMesSel,
+      scrollY:uiScrollRestaurar||Math.round(window.scrollY||0),em:Date.now()
+    }));
+  }catch(e){}
+}
+function uiRestaurar(){
+  let u=null;
+  try{u=JSON.parse(localStorage.getItem(UI_KEY)||"null");}catch(e){}
+  if(!u||typeof u!=="object")return;
+  const mesOk=v=>typeof v==="string"&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+  const telas=["resumo","perfis","contas","transacoes","cartoes","categorias","graficos","relatorios","orcamentos","metas","mais","config","planos","importar","importar-cadastros","privacidade","entrada"];
+  if(telas.includes(u.view))view=u.view;
+  if(mesOk(u.mesAtual))mesAtual=u.mesAtual;
+  if(["despesas","receitas","transferencias","extrato"].includes(u.abaTx))abaTx=u.abaTx;
+  if(typeof u.busca==="string")busca=u.busca.slice(0,100);
+  if(["todos","efetivados","pendentes"].includes(u.filtroStatus))filtroStatus=u.filtroStatus;
+  if(["cronologico","cartao","categoria"].includes(u.agruparTx))agruparTx=u.agruparTx;
+  if(Array.isArray(u.gruposAbertos))u.gruposAbertos.filter(k=>typeof k==="string").slice(0,200).forEach(k=>gruposAbertos.add(k));
+  if(u.relFiltro&&typeof u.relFiltro==="object"&&/^\d{4}-\d{2}-\d{2}$/.test(u.relFiltro.de||"")&&/^\d{4}-\d{2}-\d{2}$/.test(u.relFiltro.ate||"")){
+    relFiltro=u.relFiltro;
+    if(!["cronologico","cartao","categoria"].includes(relFiltro.agrupar))relFiltro.agrupar="cronologico";
+  }
+  if(mesOk(u.cartaoMesSel))cartaoMesSel=u.cartaoMesSel;
+  if(typeof u.scrollY==="number"&&u.scrollY>0)uiScrollRestaurar=Math.round(u.scrollY);
+}
+if(typeof window!=="undefined"){
+  window.addEventListener("scroll",()=>{
+    if(uiScrollTimer)return;
+    uiScrollTimer=setTimeout(()=>{uiScrollTimer=null;uiSalvar();},250);
+  },{passive:true});
+  window.addEventListener("pagehide",uiSalvar);
+  document.addEventListener("visibilitychange",()=>{
+    if(document.visibilityState==="hidden")uiSalvar();
+  });
+}
 const MODULOS=[["contas","🏦 Contas bancárias"],["despesas","− Despesas"],["receitas","+ Receitas"],["cartoes","💳 Cartões de crédito"],["projeto","🎯 Conta Projeto"],["investimento","📈 Conta Investimento"],["relatorios","📑 Relatórios / Análise"],["orcamentos","🎯 Orçamentos mensais"],["metas","🏁 Metas / objetivos"]];
 const PAINEIS=[["fluxo","Fluxo de caixa"],["cartoes","Cartões — previsto do mês"],["pendencias","Pendências"],["orcamentos","Orçamentos do mês"],["metas","Metas / objetivos"],["analise","Análise do mês"],["ultimas","Últimas transações"]];
 function configPadrao(nivel){
@@ -810,8 +865,8 @@ function resumoCartoes(){
   const p=perfilAtivo();const cp=p?cartoesPrevistoMes(p.id,mesAtual):{previsto:0};
   abrirRelatorioMes({cartao:"so_cartao",tipo:"despesa",status:cp.previsto>0?"pendente":"todos",agrupar:"cartao"});
 }
-function resumoCategoria(tipo,categoriaId){
-  abrirRelatorioMes({tipo,categoria:categoriaId==="sem"?"":categoriaId,agrupar:"cronologico"});
+function resumoCategoria(tipo,categoriaId,subcategoriaId){
+  abrirRelatorioMes({tipo,categoria:categoriaId==="sem"?"":categoriaId,subcategoria:subcategoriaId||"",agrupar:"cronologico"});
 }
 function resumoRecorrencia(k){abrirRelatorioMes({tipo:"despesa",recorrencia:k,agrupar:"categoria"});}
 function resumoBusca(termoCodificado){abrirRelatorioMes({tipo:"despesa",busca:decodeURIComponent(termoCodificado)});}
@@ -830,9 +885,15 @@ function analiseMes(pid,mes){
   const rec={fixas:0,parceladas:0,variaveis:0};
   const terminando=[];
   const somaCat=(mapa,categoriaId,valor)=>{
+    // Subcategoria neutra (terceiros/reembolsos) NÃO entra no total próprio
+    // da principal: aparece em linha separada, fora da análise da casa.
+    const cat=state.categorias.find(x=>x.id===categoriaId);
     const pai=catPai(categoriaId);
-    const atual=mapa.get(pai.id)||{id:pai.id,nome:pai.nome,cor:pai.cor||"#888",valor:0,qtd:0};
-    atual.valor+=valor;atual.qtd++;mapa.set(pai.id,atual);
+    const neutra=!!(cat&&cat.neutra&&cat.paiId);
+    const chave=neutra?pai.id+"|neutra|"+cat.id:pai.id;
+    const atual=mapa.get(chave)||{id:pai.id,subId:neutra?cat.id:null,neutra,
+      nome:neutra?pai.nome+" — "+cat.nome+" (neutra)":pai.nome,cor:pai.cor||"#888",valor:0,qtd:0};
+    atual.valor+=valor;atual.qtd++;mapa.set(chave,atual);
   };
   state.transacoes.forEach(t=>{
     if(t.perfilId!==pid)return;
@@ -853,21 +914,21 @@ function analiseMes(pid,mes){
     }
   });
   const lista=mapa=>[...mapa.values()].map(x=>({...x,valor:Math.round(x.valor*100)/100}))
-    .filter(x=>x.valor!==0).sort((a,b)=>b.valor-a.valor);
+    .filter(x=>x.valor!==0).sort((a,b)=>(a.neutra?1:0)-(b.neutra?1:0)||b.valor-a.valor);
   terminando.sort((a,b)=>b.valor-a.valor);
   return {despCat:lista(despCat),recCat:lista(recCat),rec,terminando};
 }
 function paineisAnaliseHTML(p){
   const a=analiseMes(p.id,mesAtual);
-  const totalDesp=a.despCat.reduce((s,x)=>s+x.valor,0);
-  const totalRec=a.recCat.reduce((s,x)=>s+x.valor,0);
+  const totalDesp=a.despCat.filter(x=>!x.neutra).reduce((s,x)=>s+x.valor,0);
+  const totalRec=a.recCat.filter(x=>!x.neutra).reduce((s,x)=>s+x.valor,0);
   const pct=(v,total)=>total>0?Math.round(v/total*100)+"%":"—";
   const linhaCat=(tipo,x,total,comBarra)=>{
-    const max=Math.max(...(tipo==="despesa"?a.despCat:a.recCat).map(y=>Math.abs(y.valor)),1);
-    return `<button class="analise-linha" onclick="resumoCategoria('${tipo}','${x.id}')">
+    const max=Math.max(...(tipo==="despesa"?a.despCat:a.recCat).filter(y=>!y.neutra).map(y=>Math.abs(y.valor)),1);
+    return `<button class="analise-linha" onclick="resumoCategoria('${tipo}','${x.id}','${x.subId||""}')">
       <span class="dot" style="background:${x.cor};flex:none"></span>
       <span class="info"><strong>${esc(x.nome)}</strong>
-      <span class="sub" style="display:block;color:var(--muted);font-size:.82rem">${x.qtd} lançamento(s) • ${pct(x.valor,total)} do mês</span>
+      <span class="sub" style="display:block;color:var(--muted);font-size:.82rem">${x.qtd} lançamento(s) • ${x.neutra?"fora do total próprio da principal":pct(x.valor,total)+" do mês"}</span>
       ${comBarra?`<span class="rank-barra" style="display:block"><span style="display:block;height:100%;border-radius:999px;width:${Math.max(2,Math.abs(x.valor)/max*100)}%;background:${x.cor}"></span></span>`:""}</span>
       <span class="valor ${tipo==="receita"?"pos":""}">${fmt(x.valor)}</span><span class="chev">›</span></button>`;
   };
@@ -880,7 +941,7 @@ function paineisAnaliseHTML(p){
     <span class="valor">${fmt(a.rec[k])}</span><span class="chev">›</span></button>`;
   return `<h2>Análise do mês</h2>
   <div class="card"><strong>🏆 Maiores despesas do mês</strong> <span class="muted">top categorias</span>
-    ${a.despCat.length?a.despCat.slice(0,5).map(x=>linhaCat("despesa",x,totalDesp,true)).join(""):vazio("Sem despesas neste mês.")}
+    ${a.despCat.some(x=>!x.neutra)?a.despCat.filter(x=>!x.neutra).slice(0,5).map(x=>linhaCat("despesa",x,totalDesp,true)).join(""):vazio("Sem despesas próprias neste mês.")}
     <p class="toque-dica">Toque numa categoria para ver os lançamentos dela no relatório.</p></div>
   <div class="card"><strong>🏷️ Despesas por categoria</strong> <span class="muted">resumo do mês</span>
     ${a.despCat.length?a.despCat.map(x=>linhaCat("despesa",x,totalDesp,false)).join(""):vazio("Sem despesas neste mês.")}
@@ -1027,10 +1088,18 @@ function agruparItens(itens,modo,comFiltroCategoria){
     if(modo==="cartao"){
       const cid=t.cartaoId||t.faturaCartaoId||"";
       por(cid||"sem_cartao",cid?cartaoNome(cid):"Sem cartão (conta)",cid?0:1,item);
-    }else if(t.rateio&&t.rateio.length&&!comFiltroCategoria){
-      t.rateio.forEach(r=>{const pai=catPai(r.categoriaId);por(pai.id,pai.nome,0,{t,valor:r.valor,parteRateio:true});});
     }else{
-      const pai=catPai(t.categoriaId);por(pai.id,pai.nome,0,item);
+      // Neutra em grupo próprio: o subtotal da principal fica só com o
+      // gasto/renda própria; terceiros/reembolsos aparecem à parte.
+      const porCat=(categoriaId,it)=>{
+        const cat=state.categorias.find(x=>x.id===categoriaId);
+        const pai=catPai(categoriaId);
+        if(cat&&cat.neutra&&cat.paiId)por(pai.id+"|neutra|"+cat.id,pai.nome+" — "+cat.nome+" (neutra, fora do total próprio)",0,it);
+        else por(pai.id,pai.nome,0,it);
+      };
+      if(t.rateio&&t.rateio.length&&!comFiltroCategoria)
+        t.rateio.forEach(r=>porCat(r.categoriaId,{t,valor:r.valor,parteRateio:true}));
+      else porCat(t.categoriaId,item);
     }
   });
   const r2=v=>Math.round(v*100)/100;
@@ -1047,9 +1116,25 @@ function grupoSubtotalHTML(g){
   if(!partes.length)partes.push(fmt(0));
   return partes.join(" • ");
 }
-function grupoHeadHTML(g,modo){
+function grupoChave(contexto,modo,g){return contexto+"|"+modo+"|"+g.chave;}
+function grupoAberto(contexto,modo,g){
+  if(gruposAbertos.has(grupoChave(contexto,modo,g)))return true;
+  // Lançamento destacado (ex.: cópia recém-duplicada) nunca fica escondido.
+  return !!(destaqueTxId&&g.itens.some(({t})=>t.id===destaqueTxId));
+}
+function alternarGrupo(contexto,modo,chave){
+  const k=contexto+"|"+modo+"|"+chave;
+  if(gruposAbertos.has(k))gruposAbertos.delete(k);else gruposAbertos.add(k);
+  render();
+}
+function grupoHeadHTML(g,modo,contexto){
+  contexto=contexto||"tx";
   const icone=modo==="cartao"?"💳":"🏷️";
-  return `<div class="grupo-head"><span><strong>${icone} ${esc(g.label)}</strong><span class="sub">${g.qtd} lançamento(s)${g.qtdPagamentos?` + ${g.qtdPagamentos} pagamento(s) de fatura fora do subtotal`:""}</span></span><span class="subtotal">${grupoSubtotalHTML(g)}</span></div>`;
+  const aberto=grupoAberto(contexto,modo,g);
+  return `<button type="button" class="grupo-head" aria-expanded="${aberto}" aria-label="${aberto?"Recolher":"Expandir"} ${esc(g.label)}" onclick="alternarGrupo('${contexto}','${modo}','${esc(g.chave)}')"><span><strong>${icone} ${esc(g.label)}</strong><span class="sub">${g.qtd} lançamento(s)${g.qtdPagamentos?` + ${g.qtdPagamentos} pagamento(s) de fatura fora do subtotal`:""} • toque para ${aberto?"recolher":"ver os lançamentos"}</span></span><span class="subtotal">${grupoSubtotalHTML(g)}</span><span class="chev-grupo" aria-hidden="true">${aberto?"▾":"▸"}</span></button>`;
+}
+function grupoHTML(g,modo,contexto,renderItem){
+  return grupoHeadHTML(g,modo,contexto)+(grupoAberto(contexto,modo,g)?g.itens.map(renderItem).join(""):"");
 }
 function chipsAgrupar(atual,fn){
   return `<div class="status-chips"><span class="lab">Agrupar:</span>${[["cronologico","Cronológico"],["cartao","Por cartão"],["categoria","Por categoria"]].map(([k,l])=>`<button class="${atual===k?"ativo":""}" onclick="${fn}('${k}')">${l}</button>`).join("")}</div>`;
@@ -1066,8 +1151,15 @@ function viewTransacoes(){
   if(filtroStatus==="efetivados")lista=lista.filter(t=>t.pago);
   if(busca)lista=lista.filter(t=>(t.descricao+" "+catLabel(t.categoriaId)+" "+(t.tags||[]).join(" ")).toLowerCase().includes(busca.toLowerCase()));
   lista.sort((a,b)=>b.data.localeCompare(a.data));
+  const doMes=doPerfil(state.transacoes).filter(t=>t.data.slice(0,7)===mesAtual);
+  const receitasMes=doMes.filter(t=>t.tipo==="receita").reduce((s,t)=>s+t.valor,0);
+  const despesasMes=doMes.filter(t=>t.tipo==="despesa").reduce((s,t)=>s+t.valor,0);
   return `${headerPerfil()}<h2>Transações</h2>
-  <p class="muted">Saldo do perfil: <strong style="color:#fff">${fmt(saldoPerfil(state.activeProfileId,mesAtual))}</strong></p>
+  <div class="tx-topo">
+    <div><div class="lab">Saldo do perfil</div><div class="val">${fmt(saldoPerfil(state.activeProfileId,mesAtual))}</div></div>
+    <div><div class="lab">Receitas do mês</div><div class="val pos">+ ${fmt(receitasMes)}</div></div>
+    <div><div class="lab">Despesas do mês</div><div class="val neg">− ${fmt(despesasMes)}</div></div>
+  </div>
   ${mesNav()}
   <input placeholder="Buscar lançamento ou categoria…" value="${esc(busca)}" oninput="busca=this.value;render(true)">
   <div class="tabs">${abas.map(([k,l])=>`<button class="${abaTx===k?"ativo":""}" onclick="trocarAbaTx('${k}')">${l}</button>`).join("")}</div>
@@ -1075,7 +1167,7 @@ function viewTransacoes(){
   ${filtroStatus!=="todos"?`<div class="filtro-chip">Mostrando só lançamentos ${filtroStatus==="pendentes"?"pendentes (acumulados até o mês)":"efetivados do mês"}<button onclick="trocarStatusTx('todos')">Limpar filtro</button></div>`:""}
   ${modOn("relatorios")?`<button class="btn sec" onclick="ir('relatorios')">📑 Relatórios / extrato com filtros</button>`:""}
   ${chipsAgrupar(agruparTx,"trocarAgruparTx")}
-  ${lista.length?(agruparTx==="cronologico"?lista.map(txHTML).join(""):agruparItens(lista.map(t=>({t,valor:t.valor})),agruparTx).map(g=>grupoHeadHTML(g,agruparTx)+g.itens.map(({t})=>txHTML(t)).join("")).join("")):`<p class="muted">Nenhum lançamento ${filtroStatus==="pendentes"?"pendente até este mês":filtroStatus==="efetivados"?"efetivado neste mês":"neste mês"}.</p>`}`;
+  ${lista.length?(agruparTx==="cronologico"?lista.map(txHTML).join(""):agruparItens(lista.map(t=>({t,valor:t.valor})),agruparTx).map(g=>grupoHTML(g,agruparTx,"tx",({t})=>txHTML(t))).join("")):`<p class="muted">Nenhum lançamento ${filtroStatus==="pendentes"?"pendente até este mês":filtroStatus==="efetivados"?"efetivado neste mês":"neste mês"}.</p>`}`;
 }
 function viewCartoes(){
   const cartoes=doPerfil(state.cartoes).filter(c=>!c.arquivada);
@@ -1104,11 +1196,14 @@ function viewCategorias(){
   const ativas=cats.filter(c=>!c.arquivada), arquivadas=cats.filter(c=>c.arquivada);
   const linha=c=>`<button class="tx" onclick="formCategoria('${c.id}')">
     <span class="dot" style="background:${c.cor}"></span>
-    <span><span class="desc">${esc(c.nome)}${c.arquivada?' <span class="tag">arquivada</span>':""}</span><span class="sub" style="display:block">${c.tipo}${c.paiId?" • subcategoria de "+esc(catLabel(c.paiId)):""} • ${usoCategoria(c.id).tx} lançamento(s)</span></span></button>`;
+    <span><span class="desc">${esc(c.nome)}${c.neutra?' <span class="tag">neutra — fora do total próprio</span>':""}${c.mescladaEm?' <span class="tag">mesclada em '+esc(c.mescladaEmNome||catLabel(c.mescladaEm))+'</span>':c.arquivada?' <span class="tag">arquivada</span>':""}</span><span class="sub" style="display:block">${c.tipo}${c.paiId?" • subcategoria de "+esc(catLabel(c.paiId)):""} • ${usoCategoria(c.id).tx} lançamento(s)${c.origem?" • antes: "+esc(c.origem):""}</span></span></button>`;
   return `${headerPerfil()}<h2>Categorias</h2>
   <p class="muted">Modelo deste perfil: <strong style="color:#fff">${p&&p.modeloCategorias?p.modeloCategorias:"personalizado"}</strong>. Você cria, renomeia, mescla e arquiva como quiser — o histórico e o orçamento acompanham.</p>
   <button class="btn sec" onclick="formMigrarEnxuto()">🧹 Organizar no modelo Enxuto (10 + 5)</button>
   ${state.migracaoBackup&&state.migracaoBackup.perfilId===state.activeProfileId?`<button class="btn sec" onclick="desfazerMigracaoEnxuto()">↩ Desfazer migração para o Enxuto</button>`:""}
+  ${state.mesclaBackup&&state.mesclaBackup.perfilId===state.activeProfileId?`<button class="btn sec" onclick="desfazerMesclaCategoria()">↩ Desfazer última mescla (${esc(state.mesclaBackup.origemNome)} → ${esc(state.mesclaBackup.destinoNome)})</button>`:""}
+  <button class="btn sec" onclick="formCategoriasPrincipais()">🏠 Categorias principais (Salário, Cashback, Casa e moradia…)</button>
+  ${state.principaisBackup&&state.principaisBackup.perfilId===state.activeProfileId?`<button class="btn sec" onclick="desfazerCategoriasPrincipais()">↩ Desfazer categorias principais</button>`:""}
   <h2 style="font-size:1rem">Despesas</h2>${ativas.filter(c=>c.tipo==="despesa").map(linha).join("")||'<p class="muted">Nenhuma — crie a primeira abaixo.</p>'}
   <h2 style="font-size:1rem">Receitas</h2>${ativas.filter(c=>c.tipo==="receita").map(linha).join("")||'<p class="muted">Nenhuma — crie a primeira abaixo.</p>'}
   <button class="btn" onclick="formCategoria()">+ Nova categoria</button>
@@ -1122,8 +1217,9 @@ function viewGraficos(){
     const partes=t.rateio&&t.rateio.length?t.rateio:[{categoriaId:t.categoriaId,valor:t.valor}];
     partes.forEach(parte=>{
       let c=state.categorias.find(x=>x.id===parte.categoriaId);
+      const neutra=!!(c&&c.neutra&&c.paiId), nomeSub=c?c.nome:"";
       if(c&&c.paiId)c=state.categorias.find(x=>x.id===c.paiId)||c;
-      const nome=c?c.nome:"Sem categoria",cor=c?c.cor:"#888";
+      const nome=c?(neutra?c.nome+" — "+nomeSub+" (neutra)":c.nome):"Sem categoria",cor=c?c.cor:"#888";
       porCat[nome]=porCat[nome]||{valor:0,cor};porCat[nome].valor+=parte.valor;
     });
   });
@@ -1393,9 +1489,10 @@ function formExcluirDados(){
 function executarExclusaoDados(){
   if(val("excl-confirma").trim()!=="EXCLUIR")
     return alert("Digite EXCLUIR para confirmar. Nada foi apagado.");
-  try{localStorage.removeItem(KEY);}catch(e){}
+  try{localStorage.removeItem(KEY);localStorage.removeItem(UI_KEY);}catch(e){}
   state=estadoVazio();
   relFiltro=null;busca="";filtroStatus="todos";abaTx="despesas";cartaoMesSel=null;
+  mesAtual=hojeISO().slice(0,7);agruparTx="cronologico";gruposAbertos.clear();uiScrollRestaurar=0;
   salvar();fecharModal();ir("onboarding");
   alert("✅ Dados locais excluídos. O app voltou ao primeiro uso.");
 }
@@ -2074,7 +2171,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v22-20261227";
+const APP_VERSAO="financas-v23-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -2391,7 +2488,11 @@ function syncCapturarSessao(){
 if(typeof window!=="undefined"){
   window.addEventListener("online",()=>{if(syncPodeSincronizar())syncAgora();});
   document.addEventListener("visibilitychange",()=>{
-    if(document.visibilityState==="visible"&&SYNC_ATIVO&&syncPodeSincronizar())syncAgora();
+    if(!SYNC_ATIVO||!syncPodeSincronizar())return;
+    // Abrir/voltar ao app sincroniza; ao sair para segundo plano, tenta
+    // enviar a fila antes de o Android encerrar o PWA (melhor esforço).
+    if(document.visibilityState==="visible")syncAgora();
+    else if(syncEstado().fila.length)syncAgora();
   });
   setInterval(()=>{
     const s=syncEstado();
@@ -2428,7 +2529,9 @@ async function entradaConfirmarMigracao(){
   alert(r&&r.fila?("Ficaram "+r.fila+" pendente(s) na fila — veja o erro na tela Conta e sincronização. Nada se perdeu neste aparelho.")
     :"Sincronização ligada e fila vazia. Sem internet, o app continua offline e envia ao reconectar.");
 }
-function entradaSair(){const s=syncEstado();
+async function entradaSair(){const s=syncEstado();
+  if(!confirm("Deseja sair da conta?\n\nAntes de sair, o app sincroniza automaticamente. Seus dados continuam neste aparelho."))return;
+  if(syncPodeSincronizar())await syncAgora();
   if(s.fila.length&&!confirm(s.fila.length+" item(ns) ainda não subiram. Eles ficam neste aparelho e só sobem na sua conta ("+((s.contaDonaLocal&&s.contaDonaLocal.email)||(s.usuario&&s.usuario.email)||"")+") ao entrar de novo.\n\nSair mesmo assim?"))return;
   s.sessao=null;s.usuario=null;s.donoApp=false;s.donoUserId=null;salvar();render();}
 function viewEntrada(){
@@ -2986,7 +3089,7 @@ function viewRelatorios(){
       <button class="tx-acoes" onclick="event.stopPropagation();abrirMenuTx('${t.id}',this)" aria-haspopup="menu" aria-expanded="false" aria-label="Ações de ${esc(t.descricao)}" title="Ações do lançamento">⋮</button></div>`;
   };
   const linhas=f.agrupar==="cronologico"?d.itens.map(linhaRel).join("")
-    :agruparItens(d.itens,f.agrupar,!!(f.categoria||f.subcategoria)).map(g=>grupoHeadHTML(g,f.agrupar)+g.itens.map(linhaRel).join("")).join("");
+    :agruparItens(d.itens,f.agrupar,!!(f.categoria||f.subcategoria)).map(g=>grupoHTML(g,f.agrupar,"rel",linhaRel)).join("");
   return `${headerPerfil()}<h2>Relatórios / Extrato</h2>
   <div class="card">
     <strong>Filtros</strong>
@@ -3104,8 +3207,9 @@ function render(manterFoco){
   const sb=document.getElementById("sidebar");
   if(sb)sb.innerHTML=semNav?"":`<div class="marca">Finanças Casa e Negócio</div><div class="muted" style="margin:0 8px">Casa e negócio, sem misturar</div>`+menuItensHTML();
   if(manterFoco){const i=typeof manterFoco==="string"?document.getElementById(manterFoco):$app.querySelector("input");if(i){i.focus();if(i.setSelectionRange&&i.type!=="date")i.setSelectionRange(i.value.length,i.value.length);}}
+  uiSalvar(); // cada tela renderizada vira o lugar de retomada
 }
-function ir(v){view=v;render();window.scrollTo(0,0);}
+function ir(v){view=v;window.scrollTo(0,0);render();}
 
 /* ---------- Menu híbrido: gaveta (celular) e coluna fixa (computador) ---------- */
 function itensMenu(){
@@ -5079,11 +5183,21 @@ function salvarCartao(id){if(!exigirEdicaoPerfil())return;
 /* ---------- Categorias: modelos, edição e migração assistida ---------- */
 // Quem define as categorias é o cliente: modelo inicial por perfil
 // (Enxuto / Completo / Do zero) e edição total sem perder histórico.
+function valorClassificadoCategoria(t,id){
+  // Valor que a categoria classifica neste lançamento, sem contar em dobro:
+  // com rateio, valem as partes do rateio (a categoria principal é só o
+  // rótulo do lançamento); sem rateio, vale o valor do lançamento.
+  if(t.rateio&&t.rateio.length)
+    return t.rateio.filter(r=>r.categoriaId===id).reduce((s,r)=>s+Math.abs(r.valor||0),0);
+  return t.categoriaId===id?Math.abs(t.valor||0):0;
+}
+function txUsaCategoria(t,id){
+  return t.categoriaId===id||(t.rateio||[]).some(r=>r.categoriaId===id);
+}
 function usoCategoria(id){
   let tx=0,valor=0;
   state.transacoes.forEach(t=>{
-    if(t.categoriaId===id){tx++;valor+=Math.abs(t.valor||0);}
-    (t.rateio||[]).forEach(r=>{if(r.categoriaId===id){tx++;valor+=Math.abs(r.valor||0);}});
+    if(txUsaCategoria(t,id)){tx++;valor+=valorClassificadoCategoria(t,id);}
   });
   const orc=(state.orcamentos||[]).filter(o=>o.categoriaId===id||o.subcategoriaId===id).length;
   const subs=state.categorias.filter(c=>c.paiId===id).length;
@@ -5092,47 +5206,422 @@ function usoCategoria(id){
 function arquivarCategoria(id,arquivar){if(!exigirEdicaoPerfil())return;
   const c=state.categorias.find(x=>x.id===id);if(!c)return;
   c.arquivada=!!arquivar;
+  if(!arquivar){delete c.mescladaEm;delete c.mescladaEmNome;delete c.mescladaQuando;delete c.mesclaAlcance;}
   if(arquivar)state.categorias.forEach(x=>{if(x.paiId===id)x.arquivada=true;});
   salvar();fecharModal();render();
 }
+/* ---------- Mesclar categoria com proteção do histórico ----------
+   Pontuação de Gilton (27/12/2026): mesclar não pode apagar o passado
+   sem rede. Antes de aplicar: prévia exata (lançamento com rateio conta
+   uma vez), escolha de alcance, backup JSON automático e snapshot para
+   desfazer a última mescla. A origem NÃO é apagada: fica arquivada e
+   marcada "mesclada em …", consultável no histórico. Saldos não mudam. */
+function mesclaAlcanceOk(alcance,dataISO){
+  return alcance==="historico"||String(dataISO||"")>=hojeISO();
+}
+function mesclaOrcamentoDestino(o,origemId,destino){
+  if(o.subcategoriaId===origemId)
+    return {categoriaId:destino.paiId||destino.id,subcategoriaId:destino.paiId?destino.id:null};
+  return {categoriaId:destino.id,subcategoriaId:o.subcategoriaId||null};
+}
+function previaMesclaCategoria(id,destinoId,alcance){
+  const origem=state.categorias.find(c=>c.id===id);
+  const destino=state.categorias.find(c=>c.id===destinoId);
+  if(!origem||!destino)return null;
+  alcance=alcance==="historico"?"historico":"futuro";
+  const txs=state.transacoes.filter(t=>t.perfilId===origem.perfilId&&txUsaCategoria(t,id));
+  const dentro=txs.filter(t=>mesclaAlcanceOk(alcance,t.data));
+  const fora=txs.filter(t=>!mesclaAlcanceOk(alcance,t.data));
+  const somaValor=lista=>Math.round(lista.reduce((s,t)=>s+valorClassificadoCategoria(t,id),0)*100)/100;
+  const orcs=(state.orcamentos||[]).filter(o=>o.perfilId===origem.perfilId&&(o.categoriaId===id||o.subcategoriaId===id));
+  const orcDentro=orcs.filter(o=>alcance==="historico"||o.mes>=hojeISO().slice(0,7));
+  const orcFora=orcs.filter(o=>!orcDentro.includes(o));
+  // Colisão de orçamento: destino já tem limite no mesmo mês/categoria.
+  const chave=(mes,cat,sub)=>[mes,cat,sub||""].join("|");
+  const existentes={};
+  (state.orcamentos||[]).forEach(o=>{
+    if(o.perfilId!==origem.perfilId||orcDentro.includes(o))return;
+    const k=chave(o.mes,o.categoriaId,o.subcategoriaId);
+    existentes[k]=Math.round(((existentes[k]||0)+(o.limite||0))*100)/100;
+  });
+  const grupos={};
+  orcDentro.forEach(o=>{
+    const d=mesclaOrcamentoDestino(o,id,destino);
+    const k=chave(o.mes,d.categoriaId,d.subcategoriaId);
+    grupos[k]=grupos[k]||{mes:o.mes,origem:0,destino:existentes[k]||0};
+    grupos[k].origem=Math.round((grupos[k].origem+(o.limite||0))*100)/100;
+  });
+  const somas=Object.values(grupos).filter(g=>g.destino>0)
+    .map(g=>({mes:g.mes,origem:g.origem,destino:g.destino,novo:Math.round((g.origem+g.destino)*100)/100}))
+    .sort((a,b)=>a.mes.localeCompare(b.mes));
+  const subs=state.categorias.filter(c=>c.paiId===id);
+  return {origem,destino,alcance,tx:dentro.length,valor:somaValor(dentro),
+    txFora:fora.length,valorFora:somaValor(fora),
+    orc:orcDentro.length,orcFora:orcFora.length,somas,subs:subs.length};
+}
+function previaMesclaHTML(id,destinoId,alcance){
+  const p=previaMesclaCategoria(id,destinoId,alcance);
+  if(!p)return "";
+  const linhas=[];
+  linhas.push(`<strong style="color:#fff">${p.tx} lançamento(s)</strong> somando ${fmt(p.valor)} passam de “${esc(catLabel(id))}” para “${esc(catLabel(destinoId))}”, com a tag “antes: ${esc(catLabel(id))}”. Lançamento com rateio conta uma vez, pelo valor da parte.`);
+  if(p.txFora)linhas.push(`${p.txFora} lançamento(s) anteriores a hoje (${fmt(p.valorFora)}) <strong style="color:#fff">ficam como estão</strong> — o passado não é reagrupado.`);
+  if(p.orc&&!p.somas.length)linhas.push(`${p.orc} orçamento(s) passam para o destino, sem somar com limite existente.`);
+  p.somas.forEach(s=>linhas.push(`⚠️ Orçamento de ${esc(nomeMesBR(s.mes))}: o limite de “${esc(catLabel(id))}” (${fmt(s.origem)}) <strong style="color:#fff">soma</strong> ao de “${esc(catLabel(destinoId))}” (${fmt(s.destino)}) e vira <strong style="color:#fff">${fmt(s.novo)}</strong>. O limite original fica no backup e no Desfazer.`));
+  if(p.orcFora)linhas.push(`${p.orcFora} orçamento(s) de meses passados ficam na categoria de origem.`);
+  if(p.subs)linhas.push(p.alcance==="historico"
+    ?`${p.subs} subcategoria(s) passam a ficar dentro de “${esc(catLabel(destinoId))}”.`
+    :`${p.subs} subcategoria(s) são arquivadas junto com a origem, sem mudar de pai — os lançamentos antigos delas não mudam.`);
+  linhas.push(`A categoria de origem <strong style="color:#fff">não é apagada</strong>: fica arquivada, marcada “mesclada em ${esc(catLabel(destinoId))}”, e o histórico continua consultável. Saldos, valores e datas não mudam.`);
+  return `<div class="card" style="margin-top:10px"><strong>Prévia da mescla</strong>${linhas.map(l=>`<p class="muted" style="margin-top:8px">${l}</p>`).join("")}</div>`;
+}
+function atualizaPreviaMescla(id){
+  const el=document.getElementById("mescla-previa");
+  if(el)el.innerHTML=previaMesclaHTML(id,val("f-destino"),val("f-alcance"));
+}
 function formMesclarCategoria(id){
   const origem=state.categorias.find(c=>c.id===id);if(!origem)return;
-  const uso=usoCategoria(id);
   const destinos=doPerfil(state.categorias).filter(c=>c.id!==id&&c.tipo===origem.tipo&&!c.arquivada&&(!origem.paiId?!c.paiId:true));
   if(!destinos.length)return alert("Não há outra categoria de "+origem.tipo+" para mesclar.");
   abrirModal(`<h2>Mesclar categoria</h2>
-  <p class="muted">“${esc(catLabel(id))}” tem <strong style="color:#fff">${uso.tx} lançamento(s)</strong> somando ${fmt(uso.valor)}${uso.orc?" e "+uso.orc+" orçamento(s)":""}${uso.subs?" e "+uso.subs+" subcategoria(s)":""}. Ao mesclar, lançamentos e orçamentos passam para a categoria de destino (limites do mesmo mês somam), o histórico ganha a tag “antes: ${esc(catLabel(id))}” e a categoria de origem sai da lista. Saldos não mudam.</p>
-  <label>Mesclar em<select id="f-destino">${destinos.map(c=>`<option value="${c.id}">${esc(catLabel(c.id))}</option>`).join("")}</select></label>
-  <button class="btn" onclick="confirmarMesclarCategoria('${id}')">Mesclar</button>
+  <p class="muted">Mesclar “${esc(catLabel(id))}” em outra categoria, com proteção do histórico: antes de aplicar, o app mostra a prévia, <strong style="color:#fff">baixa um backup JSON automático</strong> e guarda o <strong style="color:#fff">Desfazer</strong> da última mescla (em Categorias).</p>
+  <label>Mesclar em<select id="f-destino" onchange="atualizaPreviaMescla('${id}')">${destinos.map(c=>`<option value="${c.id}">${esc(catLabel(c.id))}</option>`).join("")}</select></label>
+  <label>Alcance<select id="f-alcance" onchange="atualizaPreviaMescla('${id}')">
+    <option value="futuro" selected>Só daqui para frente — passado intacto (recomendado)</option>
+    <option value="historico">Todo o histórico — reagrupa também os meses fechados</option>
+  </select></label>
+  <div id="mescla-previa">${previaMesclaHTML(id,destinos[0].id,"futuro")}</div>
+  <button class="btn" onclick="confirmarMesclarCategoria('${id}')">Baixar backup e mesclar</button>
   <button class="btn sec" onclick="formCategoria('${id}')">Voltar</button>`);
 }
 function confirmarMesclarCategoria(id){
-  const destinoId=val("f-destino");
+  const destinoId=val("f-destino"), alcance=val("f-alcance")==="historico"?"historico":"futuro";
   const origem=state.categorias.find(c=>c.id===id),destino=state.categorias.find(c=>c.id===destinoId);
-  if(!origem||!destino)return;
-  if(!confirm("Mesclar “"+catLabel(id)+"” em “"+catLabel(destinoId)+"”?"))return;
+  if(!origem||!destino||destinoId===id)return;
+  if(destino.perfilId!==origem.perfilId||destino.tipo!==origem.tipo||destino.arquivada)
+    return alert("Destino inválido para esta mescla. Nada foi alterado.");
+  if(!exigirEdicaoPerfil(origem.perfilId))return;
+  const p=previaMesclaCategoria(id,destinoId,alcance);
+  const avisoOrc=p.somas.length?"\n\n⚠️ Orçamentos: "+p.somas.map(s=>nomeMesBR(s.mes)+" "+fmt(s.origem)+" + "+fmt(s.destino)+" = "+fmt(s.novo)).join("; ")+".":"";
+  if(!confirm("Mesclar “"+catLabel(id)+"” em “"+catLabel(destinoId)+"”?\n\n"
+    +(alcance==="historico"?"Alcance: TODO o histórico.":"Alcance: só daqui para frente; o passado fica como está.")
+    +"\n"+p.tx+" lançamento(s) ("+fmt(p.valor)+") e "+p.orc+" orçamento(s) passam para o destino."
+    +avisoOrc
+    +"\n\nA origem fica arquivada (não apagada). Um backup JSON será baixado antes e dá para desfazer em Categorias."))return;
+  exportarBackup(); // backup automático antes de mexer
+  const copia=o=>JSON.parse(JSON.stringify(o));
+  const txAfetadas=state.transacoes.filter(t=>t.perfilId===origem.perfilId&&txUsaCategoria(t,id)&&mesclaAlcanceOk(alcance,t.data));
+  const orcAfetados=(state.orcamentos||[]).filter(o=>o.perfilId===origem.perfilId&&(o.categoriaId===id||o.subcategoriaId===id)&&(alcance==="historico"||o.mes>=hojeISO().slice(0,7)));
+  const subs=state.categorias.filter(c=>c.paiId===id);
+  // Orçamentos do destino que vão receber soma também entram no snapshot.
+  const chavesDestino=new Set(orcAfetados.map(o=>{const d=mesclaOrcamentoDestino(o,id,destino);return [o.mes,d.categoriaId,d.subcategoriaId||""].join("|");}));
+  const orcDestino=(state.orcamentos||[]).filter(o=>o.perfilId===origem.perfilId&&!orcAfetados.includes(o)
+    &&chavesDestino.has([o.mes,o.categoriaId,o.subcategoriaId||""].join("|")));
+  state.mesclaBackup={
+    perfilId:origem.perfilId,quando:new Date().toISOString(),alcance,
+    origemId:id,destinoId,origemNome:catLabel(id),destinoNome:catLabel(destinoId),
+    categorias:copia([origem,...subs]),
+    vinculos:txAfetadas.map(t=>({id:t.id,categoriaId:t.categoriaId,rateio:t.rateio?copia(t.rateio):null,tags:[...(t.tags||[])]})),
+    orcamentos:copia([...orcAfetados,...orcDestino])
+  };
   const tag="antes: "+catLabel(id);
-  state.transacoes.forEach(t=>{
-    let mexeu=false;
-    if(t.categoriaId===id){t.categoriaId=destinoId;mexeu=true;}
-    (t.rateio||[]).forEach(r=>{if(r.categoriaId===id){r.categoriaId=destinoId;mexeu=true;}});
-    if(mexeu&&!(t.tags||[]).includes(tag))t.tags=[...(t.tags||[]),tag];
+  txAfetadas.forEach(t=>{
+    if(t.categoriaId===id)t.categoriaId=destinoId;
+    (t.rateio||[]).forEach(r=>{if(r.categoriaId===id)r.categoriaId=destinoId;});
+    if(!(t.tags||[]).includes(tag))t.tags=[...(t.tags||[]),tag];
   });
-  (state.orcamentos||[]).forEach(o=>{
-    if(o.subcategoriaId===id){o.subcategoriaId=destino.paiId?destinoId:null;o.categoriaId=destino.paiId||destinoId;}
-    else if(o.categoriaId===id)o.categoriaId=destinoId;
+  // Orçamento da origem: se o destino já tem limite no mês, soma nele e
+  // o da origem sai; senão, só muda de categoria. Nada fora do alcance.
+  orcAfetados.forEach(o=>{
+    const d=mesclaOrcamentoDestino(o,id,destino);
+    const existente=(state.orcamentos||[]).find(x=>x.id!==o.id&&x.perfilId===origem.perfilId
+      &&x.mes===o.mes&&x.categoriaId===d.categoriaId&&(x.subcategoriaId||null)===(d.subcategoriaId||null));
+    if(existente){
+      existente.limite=Math.round(((existente.limite||0)+(o.limite||0))*100)/100;
+      state.orcamentos=state.orcamentos.filter(x=>x.id!==o.id);
+    }else{o.categoriaId=d.categoriaId;o.subcategoriaId=d.subcategoriaId;}
   });
-  // Orçamentos duplicados do mesmo mês/categoria somam o limite.
-  const vistos={};
-  state.orcamentos=(state.orcamentos||[]).filter(o=>{
-    const k=[o.perfilId,o.mes,o.categoriaId,o.subcategoriaId||""].join("|");
-    if(vistos[k]){vistos[k].limite=Math.round((vistos[k].limite+o.limite)*100)/100;return false;}
-    vistos[k]=o;return true;
-  });
-  state.categorias.forEach(c=>{if(c.paiId===id)c.paiId=destinoId;});
-  state.categorias=state.categorias.filter(c=>c.id!==id);
+  if(alcance==="historico")subs.forEach(c=>{c.paiId=destinoId;});
+  else subs.forEach(c=>{c.arquivada=true;});
+  origem.arquivada=true;
+  origem.mescladaEm=destinoId;
+  origem.mescladaEmNome=catLabel(destinoId);
+  origem.mescladaQuando=new Date().toISOString();
+  origem.mesclaAlcance=alcance;
   salvar();fecharModal();render();
-  alert("Categoria mesclada em “"+catLabel(destinoId)+"”.");
+  alert("Categoria mesclada em “"+catLabel(destinoId)+"”: "+p.tx+" lançamento(s) e "+p.orc+" orçamento(s) "
+    +(alcance==="historico"?"de todo o histórico":"daqui para frente")
+    +". A origem ficou arquivada, não apagada. Para desfazer: Categorias → Desfazer última mescla.");
+}
+function desfazerMesclaCategoria(){
+  const b=state.mesclaBackup;if(!b)return alert("Não há mescla para desfazer.");
+  if(!exigirEdicaoPerfil(b.perfilId))return;
+  if(!confirm("Desfazer a mescla de “"+b.origemNome+"” em “"+b.destinoNome+"”?\n\n"
+    +"Categorias, vínculos dos lançamentos e orçamentos afetados voltam ao estado de antes da mescla. "
+    +"Edições feitas depois da mescla nesses mesmos itens são substituídas. Um backup JSON do estado atual será baixado antes."))return;
+  exportarBackup(); // backup automático antes de desfazer
+  const copia=o=>JSON.parse(JSON.stringify(o));
+  (b.categorias||[]).forEach(snap=>{
+    const i=state.categorias.findIndex(c=>c.id===snap.id);
+    if(i>=0)state.categorias[i]=copia(snap);else state.categorias.push(copia(snap));
+  });
+  (b.vinculos||[]).forEach(v=>{
+    const t=state.transacoes.find(x=>x.id===v.id);if(!t)return;
+    t.categoriaId=v.categoriaId;t.rateio=v.rateio?copia(v.rateio):null;t.tags=[...(v.tags||[])];
+  });
+  const idsOrc=new Set((b.orcamentos||[]).map(o=>o.id));
+  state.orcamentos=(state.orcamentos||[]).filter(o=>!idsOrc.has(o.id)).concat(copia(b.orcamentos||[]));
+  state.mesclaBackup=null;
+  salvar();render();
+  alert("Mescla desfeita: “"+b.origemNome+"” voltou ao estado anterior.");
+}
+/* ---------- Categorias principais de Gilton (pontuação 27/12/2026) ----------
+   Principais dele (Salário/Cashback/Serviços extras; Casa e moradia/
+   Despesa anual/Saúde/Outros) com as atuais virando subcategorias, em
+   todo o histórico, sem perder informação: nada é apagado (sem uso =
+   arquivada), caminho antigo guardado em `origem` (sincroniza no extra),
+   lançamentos movidos ganham tag "antes: …", saldos não mudam (categoria
+   não entra na conta). Antes de aplicar: prévia exata, backup JSON
+   automático e snapshot para Desfazer. Subcategoria neutra (terceiros/
+   reembolsos/ajustes) fica fora do total próprio da principal. */
+const CAT_PRINCIPAIS=[["Salário","receita"],["Cashback","receita"],["Serviços extras","receita"],
+  ["Casa e moradia","despesa"],["Despesa anual","despesa"],["Saúde","despesa"],["Outros","despesa"]];
+// caminho atual (normalizado) -> [principal, neutra]
+const CAT_REPARENT={
+  "salario e beneficios":["Salário",0],"pagamentos > salario":["Salário",0],
+  "servicos":["Serviços extras",0],"vendas":["Serviços extras",0],
+  "reembolsos de terceiros":["Serviços extras",1],"outras receitas":["Serviços extras",1],
+  "outros > ajustes":["Serviços extras",1],
+  "casa":["Casa e moradia",0],"moradia > fixas":["Casa e moradia",0],
+  "moradia > outros":["Casa e moradia",0],"alimentacao":["Casa e moradia",0],
+  "moradia > alimentacao":["Casa e moradia",0],"moradia > mercado":["Casa e moradia",0],
+  "outros e ajustes":["Outros",0],"negocios":["Outros",0],"negocios > outros":["Outros",0],
+  "pessoal e lazer":["Outros",0],"vestuario > outros":["Outros",0],"transporte":["Outros",0],
+  "externa > outros":["Outros",0],"cartoes de credito > ajustes":["Outros",0],
+  "cartoes de credito > estornos":["Outros",0],
+  "cartoes de credito > desconto por antecipacao":["Outros",0],
+  "cartoes de credito > outros":["Outros",0],"terceiros (a receber)":["Outros",1]};
+// categoria usada nos dois tipos não mora em duas principais: clone por tipo
+const CAT_CLONES={
+  "pagamentos > externo|receita":["Serviços extras",1],
+  "pagamentos > externo|despesa":["Outros",1],
+  "outros > ajustes|despesa":["Outros",0],
+  "pagamentos > outros|receita":["Serviços extras",1],
+  "pagamentos > outros|despesa":["Outros",0]};
+function normNomeCat(x){
+  return String(x||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
+}
+function rotuloCategoria(c,cats){
+  const pai=c.paiId?cats.find(x=>x.id===c.paiId):null;
+  return (pai?pai.nome+" > ":"")+c.nome;
+}
+function planoCategoriasPrincipais(pid){
+  const cats=state.categorias.filter(c=>c.perfilId===pid);
+  const txs=state.transacoes.filter(t=>t.perfilId===pid);
+  const rotuloDe={};cats.forEach(c=>rotuloDe[c.id]=rotuloCategoria(c,cats));
+  const uso={};txs.forEach(t=>{if(t.categoriaId)uso[t.categoriaId]=(uso[t.categoriaId]||0)+1;});
+  // principais: reaproveita a existente de mesmo nome/tipo sem pai (Saúde, Salário…)
+  const principais={}, novasPrincipais=[];
+  CAT_PRINCIPAIS.forEach(([nome,tipo])=>{
+    const existe=cats.find(c=>!c.paiId&&c.tipo===tipo&&normNomeCat(c.nome)===normNomeCat(nome));
+    principais[nome]=existe?{id:existe.id,nome,tipo,existe:true}:{id:null,nome,tipo,existe:false};
+    if(!existe)novasPrincipais.push(nome);
+  });
+  const jaAplicado=novasPrincipais.length===0&&cats.some(c=>c.origem);
+  // reparentar (achatar: sub de reparentada acompanha a principal, sem 3 níveis)
+  // Já no desenho (subcategoria de uma principal) não entra de novo:
+  // ex. "Cartões de crédito > Ajustes" vira "Outros > Ajustes", que não
+  // pode ser confundido com o "Outros > Ajustes" antigo do clone.
+  const jaNoDesenho=c=>{
+    const pai=c.paiId?cats.find(x=>x.id===c.paiId):null;
+    return !!(pai&&CAT_PRINCIPAIS.some(([n,tipo])=>normNomeCat(n)===normNomeCat(pai.nome)&&tipo===pai.tipo));
+  };
+  const reparentar=[];
+  cats.forEach(c=>{
+    if(jaNoDesenho(c))return;
+    const alvo=CAT_REPARENT[normNomeCat(rotuloDe[c.id])];
+    if(alvo&&!(principais[alvo[0]].existe&&principais[alvo[0]].id===c.id))
+      reparentar.push({id:c.id,rotulo:rotuloDe[c.id],principal:alvo[0],neutra:!!alvo[1]});
+  });
+  const idsReparent=new Set(reparentar.map(r=>r.id));
+  const achatar=[];
+  cats.forEach(c=>{
+    if(!c.paiId||idsReparent.has(c.id))return;
+    const paiReparent=reparentar.find(r=>r.id===c.paiId);
+    if(paiReparent)achatar.push({id:c.id,rotulo:rotuloDe[c.id],principal:paiReparent.principal,neutra:false});
+  });
+  // clones necessários (só se há lançamento daquele tipo na categoria)
+  const clones=[];
+  Object.entries(CAT_CLONES).forEach(([chave,[principal,neutra]])=>{
+    const [rotulo,tipo]=chave.split("|");
+    const origem=cats.find(c=>normNomeCat(rotuloDe[c.id])===rotulo&&!jaNoDesenho(c));
+    if(!origem)return;
+    const qtd=txs.filter(t=>t.categoriaId===origem.id&&t.tipo===tipo).length;
+    if(qtd)clones.push({origemId:origem.id,rotulo:rotuloDe[origem.id],tipo,principal,neutra:!!neutra,qtd});
+  });
+  // lançamentos que trocam de categoriaId (cashback/detran por descrição, clones)
+  const mover=[], barradosRateio=[];
+  txs.forEach(t=>{
+    const desc=normNomeCat(t.descricao);
+    const rotulo=rotuloDe[t.categoriaId]||"";
+    let destino=null;
+    if(t.tipo==="receita"&&(desc.includes("cashback")||desc.includes("cash back")))destino={principal:"Cashback"};
+    else if(t.tipo==="despesa"&&desc.includes("detran"))destino={principal:"Despesa anual"};
+    else{
+      const clone=clones.find(cl=>cl.origemId===t.categoriaId&&cl.tipo===t.tipo);
+      if(clone)destino={clone};
+    }
+    if(!destino)return;
+    if(destino.principal&&principais[destino.principal].existe&&t.categoriaId===principais[destino.principal].id)return;
+    if(t.rateio&&t.rateio.length){barradosRateio.push(t.id);return;}
+    mover.push({id:t.id,rotulo,destino});
+  });
+  // totais simulados por principal (neutra separada), todo o período
+  const destinoFinalCat=c=>{
+    const r=reparentar.find(x=>x.id===c.id)||achatar.find(x=>x.id===c.id);
+    if(r)return{principal:r.principal,neutra:r.neutra};
+    const pai=c.paiId?cats.find(x=>x.id===c.paiId):null;
+    const base=pai||c;
+    const ehPrincipal=CAT_PRINCIPAIS.some(([n,tipo])=>normNomeCat(n)===normNomeCat(base.nome)&&tipo===base.tipo);
+    return{principal:ehPrincipal?base.nome:base.nome,neutra:!!c.neutra};
+  };
+  const totais={};
+  const somaTotal=(principal,neutra,tipo,valor)=>{
+    const k=principal+"|"+tipo+"|"+(neutra?1:0);
+    totais[k]=totais[k]||{principal,neutra,tipo,qtd:0,valor:0};
+    totais[k].qtd++;totais[k].valor=Math.round((totais[k].valor+valor)*100)/100;
+  };
+  const moverPorId=new Map(mover.map(m=>[m.id,m]));
+  txs.forEach(t=>{
+    if(t.tipo!=="receita"&&t.tipo!=="despesa")return;
+    const m=moverPorId.get(t.id);
+    if(m&&m.destino.principal){somaTotal(m.destino.principal,false,t.tipo,t.valor);return;}
+    if(m&&m.destino.clone){somaTotal(m.destino.clone.principal,m.destino.clone.neutra,t.tipo,t.valor);return;}
+    const c=cats.find(x=>x.id===t.categoriaId);
+    if(!c){somaTotal("Sem categoria",false,t.tipo,t.valor);return;}
+    const d=destinoFinalCat(c);
+    somaTotal(d.principal,d.neutra,t.tipo,t.valor);
+  });
+  // sem uso depois do desenho = arquivar (nunca apagar), em cascata
+  const usoFinal={...uso};
+  mover.forEach(m=>{const t=txs.find(x=>x.id===m.id);if(t&&t.categoriaId)usoFinal[t.categoriaId]--;});
+  const arquivar=[];
+  const filhosAtivos=id=>cats.some(c=>c.paiId===id&&!arquivar.includes(c.id)
+    &&!idsReparent.has(c.id)&&!achatar.some(a=>a.id===c.id));
+  for(let volta=0;volta<3;volta++)cats.forEach(c=>{
+    if(arquivar.includes(c.id)||c.arquivada)return;
+    if(CAT_PRINCIPAIS.some(([n,tipo])=>principais[n].id===c.id))return;
+    if(idsReparent.has(c.id)||achatar.some(a=>a.id===c.id)){
+      if(!(usoFinal[c.id]>0)&&!filhosAtivos(c.id))arquivar.push(c.id);
+      return;
+    }
+    if(!(usoFinal[c.id]>0)&&!filhosAtivos(c.id))arquivar.push(c.id);
+  });
+  return{pid,principais,novasPrincipais,jaAplicado,reparentar,achatar,clones,mover,
+    barradosRateio,totais:Object.values(totais),arquivar,rotuloDe};
+}
+function formCategoriasPrincipais(){
+  if(!exigirEdicaoPerfil())return;
+  const p=planoCategoriasPrincipais(state.activeProfileId);
+  const ordem=CAT_PRINCIPAIS.map(([n])=>n);
+  const linhas=p.totais
+    .filter(t=>ordem.includes(t.principal))
+    .sort((a,b)=>ordem.indexOf(a.principal)-ordem.indexOf(b.principal)||(a.neutra?1:0)-(b.neutra?1:0))
+    .map(t=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--border,#2a3a55)">
+      <span>${t.neutra?"↳ neutra (fora do total próprio)":"<strong style=\"color:#fff\">"+esc(t.principal)+"</strong>"}
+      <span class="sub" style="display:block">${t.qtd} lançamento(s) • todo o período</span></span>
+      <strong style="margin-left:auto;white-space:nowrap">${fmt(t.valor)}</strong></div>`).join("");
+  abrirModal(`<h2>Categorias principais</h2>
+  <p class="muted">Suas principais — <strong style="color:#fff">Salário, Cashback, Serviços extras</strong> (receitas) e
+  <strong style="color:#fff">Casa e moradia, Despesa anual, Saúde, Outros</strong> (despesas) — com as categorias atuais
+  virando <strong style="color:#fff">subcategorias</strong>, em todo o histórico.</p>
+  <div class="card" style="margin-top:10px"><strong>Prévia (nada aplicado ainda)</strong>${linhas}
+  <p class="muted" style="margin-top:10px">${p.reparentar.length} categoria(s) viram subcategoria, ${p.clones.length} clone(s) por tipo,
+  ${p.mover.length} lançamento(s) trocam de categoria com a tag “antes: …” e ${p.arquivar.length} categoria(s) sem uso são
+  <strong style="color:#fff">arquivadas, nunca apagadas</strong>. O caminho antigo fica guardado em “antes: …”.</p>
+  ${p.barradosRateio.length?`<p class="muted">⚠️ ${p.barradosRateio.length} lançamento(s) com rateio <strong style="color:#fff">não são movidos</strong> por descrição/clone, para não quebrar as partes — trate-os à mão depois, se quiser.</p>`:""}
+  <p class="muted">Terceiros/reembolsos/ajustes ficam <strong style="color:#fff">neutros</strong>: linha separada, fora do total próprio.
+  Saldos, valores, datas e contas <strong style="color:#fff">não mudam</strong> — categoria não entra na conta do saldo.</p>
+  <p class="muted">⚠️ Aplique num aparelho só, com a fila de sincronização zerada e os outros fechados; depois aguarde sincronizar antes de abrir nos outros.</p></div>
+  ${p.jaAplicado?`<p class="muted">Este perfil já está no desenho das principais. Reaplicar só ajusta o que tiver voltado ao desenho antigo.</p>`:""}
+  <button class="btn" onclick="confirmarCategoriasPrincipais()">Baixar backup e aplicar em todo o histórico</button>
+  <button class="btn sec" onclick="fecharModal()">Voltar sem aplicar</button>`);
+}
+function confirmarCategoriasPrincipais(){
+  const pid=state.activeProfileId;
+  if(!exigirEdicaoPerfil(pid))return;
+  const p=planoCategoriasPrincipais(pid);
+  if(!confirm("Aplicar as categorias principais em TODO o histórico?\n\n"
+    +p.reparentar.length+" categoria(s) viram subcategoria, "+p.mover.length+" lançamento(s) trocam de categoria (com tag “antes: …”) e "
+    +p.arquivar.length+" sem uso são arquivadas (nunca apagadas).\n\n"
+    +"Saldos não mudam. Um backup JSON será baixado antes e dá para desfazer em Categorias."))return;
+  exportarBackup(); // backup automático antes de mexer
+  const copia=o=>JSON.parse(JSON.stringify(o));
+  const catsPerfil=state.categorias.filter(c=>c.perfilId===pid);
+  state.principaisBackup={perfilId:pid,quando:new Date().toISOString(),
+    categorias:copia(catsPerfil),
+    vinculos:p.mover.map(m=>{const t=state.transacoes.find(x=>x.id===m.id);
+      return{id:m.id,categoriaId:t.categoriaId,tags:[...(t.tags||[])]};}),
+    novasIds:[]};
+  const idPrincipal={};
+  CAT_PRINCIPAIS.forEach(([nome,tipo],i)=>{
+    if(p.principais[nome].existe){idPrincipal[nome]=p.principais[nome].id;return;}
+    const c={id:uid(),perfilId:pid,nome,tipo,paiId:null,cor:CORES[i%CORES.length]};
+    state.categorias.push(c);idPrincipal[nome]=c.id;
+    state.principaisBackup.novasIds.push(c.id);
+  });
+  const cloneId={};
+  p.clones.forEach(cl=>{
+    const origem=state.categorias.find(c=>c.id===cl.origemId);
+    const c={id:uid(),perfilId:pid,nome:origem.nome+" ("+cl.tipo+")",tipo:cl.tipo,
+      paiId:idPrincipal[cl.principal],cor:origem.cor||CORES[0],origem:cl.rotulo};
+    if(cl.neutra)c.neutra=true;
+    state.categorias.push(c);cloneId[cl.origemId+"|"+cl.tipo]=c.id;
+    state.principaisBackup.novasIds.push(c.id);
+  });
+  [...p.reparentar,...p.achatar].forEach(r=>{
+    const c=state.categorias.find(x=>x.id===r.id);if(!c)return;
+    if(!c.origem)c.origem=r.rotulo;
+    c.paiId=idPrincipal[r.principal];
+    if(r.neutra)c.neutra=true;
+    c.cor=(state.categorias.find(x=>x.id===idPrincipal[r.principal])||{}).cor||c.cor;
+  });
+  p.mover.forEach(m=>{
+    const t=state.transacoes.find(x=>x.id===m.id);if(!t)return;
+    t.categoriaId=m.destino.principal?idPrincipal[m.destino.principal]
+      :cloneId[p.clones.find(cl=>cl===m.destino.clone).origemId+"|"+m.destino.clone.tipo];
+    const tag="antes: "+m.rotulo;
+    if(m.rotulo&&!(t.tags||[]).includes(tag))t.tags=[...(t.tags||[]),tag];
+  });
+  p.arquivar.forEach(id=>{
+    const c=state.categorias.find(x=>x.id===id);if(c)c.arquivada=true;
+  });
+  salvar();fecharModal();render();
+  alert("Categorias principais aplicadas em todo o histórico: "+p.mover.length+" lançamento(s) reagrupado(s), "
+    +p.arquivar.length+" categoria(s) arquivada(s) (nada apagado). Saldos não mudam. "
+    +"Confira o saldo do mês e aguarde a sincronização zerar antes de abrir em outro aparelho. "
+    +"Para desfazer: Categorias → Desfazer categorias principais.");
+}
+function desfazerCategoriasPrincipais(){
+  const b=state.principaisBackup;if(!b)return alert("Não há aplicação para desfazer.");
+  if(!exigirEdicaoPerfil(b.perfilId))return;
+  if(!confirm("Desfazer as categorias principais?\n\nCategorias e vínculos dos lançamentos voltam ao desenho de antes; "
+    +"as categorias novas criadas são removidas (na sincronização viram exclusão). "
+    +"Edições feitas depois nos mesmos itens são substituídas. Um backup JSON do estado atual será baixado antes."))return;
+  exportarBackup(); // backup automático antes de desfazer
+  const copia=o=>JSON.parse(JSON.stringify(o));
+  (b.vinculos||[]).forEach(v=>{
+    const t=state.transacoes.find(x=>x.id===v.id);if(!t)return;
+    t.categoriaId=v.categoriaId;t.tags=[...(v.tags||[])];
+  });
+  const novas=new Set(b.novasIds||[]);
+  state.categorias=state.categorias.filter(c=>!novas.has(c.id));
+  (b.categorias||[]).forEach(snap=>{
+    const i=state.categorias.findIndex(c=>c.id===snap.id);
+    if(i>=0)state.categorias[i]=copia(snap);else state.categorias.push(copia(snap));
+  });
+  state.principaisBackup=null;
+  salvar();render();
+  alert("Categorias principais desfeitas: o desenho anterior voltou.");
 }
 // Mapa de-para padrão para o Enxuto, pelo nome atual (revisável na tela).
 function destinoEnxutoPadrao(c){
@@ -5323,6 +5812,9 @@ function formCategoria(id){if(!exigirEdicaoPerfil())return;
   const c=id?state.categorias.find(x=>x.id===id):{nome:"",tipo:"despesa",paiId:null,cor:CORES[0]};
   const pais=doPerfil(state.categorias).filter(x=>!x.paiId&&x.id!==id);
   abrirModal(`<h2>${id?"Editar categoria":"Nova categoria"}</h2>
+  ${c.mescladaEm?`<p class="muted">Esta categoria foi <strong style="color:#fff">mesclada em ${esc(c.mescladaEmNome||catLabel(c.mescladaEm))}</strong> e está arquivada — o histórico dela continua aqui. Desarquivar volta a oferecê-la nos seletores.</p>`:""}
+  ${c.origem?`<p class="muted">Origem no histórico: <strong style="color:#fff">antes: ${esc(c.origem)}</strong> — o caminho antigo ficou guardado, nada se perdeu.</p>`:""}
+  ${c.neutra?`<p class="muted">Subcategoria <strong style="color:#fff">neutra</strong>: aparece em linha separada e <strong style="color:#fff">fora do total próprio</strong> da categoria principal (terceiros/reembolsos não são gasto nem renda da casa).</p>`:""}
   <label>Nome<input id="f-nome" value="${esc(c.nome)}"></label>
   <label>Tipo<select id="f-tipo"><option value="despesa" ${c.tipo==="despesa"?"selected":""}>Despesa</option><option value="receita" ${c.tipo==="receita"?"selected":""}>Receita</option></select></label>
   <label>Categoria pai (opcional)<select id="f-pai"><option value="">— nenhuma —</option>${pais.map(x=>`<option value="${x.id}" ${c.paiId===x.id?"selected":""}>${esc(x.nome)} (${x.tipo})</option>`).join("")}</select></label>
@@ -5970,8 +6462,13 @@ document.addEventListener("click",e=>{
 syncCapturarSessao();
 conviteCapturarLink();
 syncPrepararAbertura();
-if(syncEstado().convitePendente)view="entrada";
+uiRestaurar(); // reabre onde parou: tela, mês, filtros e rolagem do aparelho
+if(syncEstado().convitePendente){view="entrada";uiScrollRestaurar=0;}
 render();
+if(uiScrollRestaurar){
+  const y=uiScrollRestaurar;uiScrollRestaurar=0;
+  requestAnimationFrame(()=>window.scrollTo(0,y));
+}
 if(SYNC_ATIVO&&syncEstado().sessao)conviteAtualizarMembros().then(()=>render()).catch(()=>{});
 if(SYNC_ATIVO&&syncEstado().sessao)syncVerificarDono();
 if(SYNC_ATIVO&&syncPodeSincronizar())syncAgora();
