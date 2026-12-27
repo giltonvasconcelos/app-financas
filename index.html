@@ -1027,6 +1027,19 @@ function verificarPendentes(aba){filtroStatus="pendentes";abaTx=aba||"despesas";
 function trocarAbaTx(k){abaTx=k;render();}
 function trocarStatusTx(k){filtroStatus=k;render();}
 function semPerfil(){return `<h1>Finanças</h1><p class="muted" style="margin-top:10px">Crie seu primeiro perfil para começar.</p><button class="btn" onclick="formPerfil()">+ Novo perfil</button>`;}
+function perfisDuplicados(p){
+  const norm=v=>String(v||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  return (state.perfis||[]).filter(o=>o.id!==p.id&&syncPerfilReal(o)&&
+    norm(o.nome)===norm(p.nome)&&norm(o.tipo)===norm(p.tipo));
+}
+function codigoPerfil(p){return ehUuid(p.id)?p.id.slice(0,8):"local";}
+function avisoDuplicadoHTML(p){
+  const dup=perfisDuplicados(p);if(!dup.length)return "";
+  const u=usuarioAtualSync();
+  const este=p.donoId&&u&&p.donoId===u.id?"este é o seu perfil"
+    :p.compartilhado?"este é o perfil compartilhado com você":"dono deste ainda não conferido";
+  return `<div class="aviso" style="margin:8px 0">⚠️ Há ${dup.length+1} perfis chamados <strong>${esc(p.nome)}</strong> neste aparelho (${este}; código ${codigoPerfil(p)}). São perfis separados — confira em Pessoas e convites qual é o compartilhado antes de lançar, convidar ou apagar.</div>`;
+}
 function viewPerfis(){
   perfisAtualizarMembros();
   const cards=state.perfis.map(p=>{
@@ -1038,11 +1051,13 @@ function viewPerfis(){
     <span><strong>${esc(p.nome)}</strong> <span class="papel-selo">${rotulo}</span><br><span class="muted">${esc(membrosCardTexto(p))} • ${esc(p.tipo)}</span>
     ${p.id===state.activeProfileId?'<br><span style="color:var(--accent2);font-weight:700">● perfil ativo</span>':""}</span>
     <span class="saldo-p">${fmt(saldoPerfil(p.id,mesAtual))}</span></button>
+    ${avisoDuplicadoHTML(p)}
     <div class="convite-acoes" style="padding:0 0 10px">
       <button class="btn sec" onclick="formPessoasPerfil('${p.id}')">👥 Pessoas e convites</button>
       ${papel==="dono"&&!p.exemplo?`<button class="btn sec" onclick="formConvite('${p.id}')">✉️ Convidar por e-mail</button>`:""}
     </div></div>`;}).join("");
-  return `<h1>Meus perfis</h1><p class="muted" style="margin-top:6px">Toque para entrar • cada perfil é separado</p>
+  const u=usuarioAtualSync();
+  return `<h1>Meus perfis</h1><p class="muted" style="margin-top:6px">Toque para entrar • cada perfil é separado${u?`<br>Conta conectada: <strong>${esc(u.email||"")}</strong>`:""}</p>
   ${conviteBannerHTML()}
   ${cards}
   <button class="btn" onclick="formPerfil()">+ Novo perfil</button>
@@ -1432,7 +1447,8 @@ function concluirOnboarding(){
   state.temExemplos=false;
   const modelo=obValor("ob-modelo")||"enxuto";
   const p={id:uid(),nome,tipo:val("ob-tipo"),cor:CORES[state.perfis.length%CORES.length],
-    membros:[{nome:val("ob-dono").trim()||"Você",papel:"dono"}],
+    membros:[{nome:val("ob-dono").trim()||"Você",papel:"dono"}],origemLocal:true,
+    donoId:(usuarioAtualSync()||{}).id||undefined,
     config:configPadrao(obValor("ob-nivel")||"simples"),modeloCategorias:modelo};
   state.perfis.push(p);
   state.categorias=state.categorias.concat(categoriasModelo(p.id,modelo));
@@ -1529,9 +1545,15 @@ function papelNoPerfil(p){
     if(m&&["dono","editor","leitor"].includes(m.papel))return m.papel;
     if(p.donoId&&p.donoId===u.id)return "dono";
     if(p.compartilhado)return ["editor","leitor","sem-acesso"].includes(p.papelAtual)?p.papelAtual:"leitor";
-    if(p.donoId&&p.donoId!==u.id)return "leitor";
+    if(p.donoId&&p.donoId!==u.id)
+      return ["editor","leitor","sem-acesso"].includes(p.papelAtual)?p.papelAtual:"leitor";
+    // Logado, perfil já com UUID (restaurado/baixado) e dono não
+    // conferido: NÃO presumir dono. Era assim que uma cópia local do
+    // perfil de outra pessoa aparecia como "você é Dono" e podia ser
+    // assumida na sincronização. Só o servidor (perfil_membros) decide.
+    if(ehUuid(p.id)&&!p.origemLocal)return "sem-acesso";
   }
-  return "dono"; // perfil local/sem login: quem usa o aparelho é o dono
+  return "dono"; // sem login ou perfil criado neste aparelho: dono local
 }
 function podeEditarPerfil(pOuId){
   const p=typeof pOuId==="string"?syncPerfilPorId(pOuId):pOuId;
@@ -1608,7 +1630,7 @@ async function entradaTrocaManter(){
 async function entradaTrocaEnviar(){
   const s=syncEstado();
   if(!confirm("Enviar os dados deste aparelho para ESTA conta ("+(s.usuario.email||"")+")?\n\n"+
-    "Eles deixam de pertencer à conta anterior neste aparelho. Faça backup antes se quiser voltar atrás."))return;
+    "Isto cria uma CÓPIA SUA destes perfis nesta conta — não entra em perfil compartilhado de outra pessoa (para isso, aceite o convite). Eles deixam de pertencer à conta anterior neste aparelho. Faça backup antes se quiser voltar atrás."))return;
   s.contaDonaLocal={id:s.usuario.id,email:s.usuario.email||""};
   s.migracaoConfirmadaPara=s.usuario.id;s.migracaoConfirmada=true;
   s.trocaContaPendente=null;s.migracaoPendente=false;
@@ -2142,7 +2164,19 @@ async function syncGarantirPerfisEMembro(){
       if(["dono","editor"].includes(pf.papelAtual))ok.add(pf.id);
       continue;
     }
-    if(!pf.donoId)pf.donoId=s.usuario.id;
+    if(!pf.donoId){
+      // Sem dono registrado e sem ter nascido neste aparelho (ex.:
+      // backup restaurado do perfil de outra pessoa): não assumir
+      // como próprio nem criar membro dono. Fica "a conferir" até o
+      // servidor mostrar o papel real ou o convite ser aceito.
+      if(!pf.origemLocal){
+        pf.papelAtual="sem-acesso";
+        falhas.push({perfil:pf.nome||pf.id,etapa:"dono a conferir",status:403,
+          detalhe:"perfil sem dono conferido neste aparelho — não foi assumido como seu; aceite o convite ou entre com a conta dona"});
+        continue;
+      }
+      pf.donoId=s.usuario.id;
+    }
     const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/perfis_financeiros",{
       method:"POST",
       headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=ignore-duplicates,return=minimal"}),
@@ -2182,7 +2216,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v28-20261227";
+const APP_VERSAO="financas-v29-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -2627,6 +2661,8 @@ async function entradaConfirmarCodigo(){
   catch(e){alert(e.message);}
 }
 async function entradaConfirmarMigracao(){
+  const s0=syncEstado();
+  if(s0.convitePendente&&!confirm("Você tem um convite pendente para entrar num perfil compartilhado.\n\nEnviar os dados deste aparelho para a sua conta cria uma CÓPIA SUA dos perfis — não é aceitar o convite e pode duplicar o perfil (ex.: dois \u201cFamiliar\u201d, um seu e um compartilhado).\n\nPara entrar no perfil da outra pessoa, cancele aqui e aceite o convite. Continuar mesmo assim e criar a cópia?"))return;
   if(!confirm("Enviar os dados deste aparelho para a sua conta e sincronizar? Faça backup antes se quiser voltar atrás."))return;
   const s=syncEstado();s.migracaoPendente=false;s.migracaoConfirmada=true;
   if(s.usuario&&s.usuario.id){s.contaDonaLocal={id:s.usuario.id,email:s.usuario.email||""};
@@ -4955,7 +4991,7 @@ function salvarPerfil(){
   if(!cfg.modulos.metas)cfg.paineis.metas=false;
   if(cotaPerfisAtual()!==null&&perfisReais().length>=cotaPerfisAtual()&&!confirmarAcimaDaCota("este perfil"))return;
   const modeloCat=val("f-modelo-cat")||"enxuto";
-  const p={id:uid(),nome,tipo:val("f-tipo"),cor:CORES[state.perfis.length%CORES.length],membros:[{nome:val("f-dono").trim()||"Você",papel:"dono"}],config:cfg,modeloCategorias:modeloCat};
+  const p={id:uid(),nome,tipo:val("f-tipo"),cor:CORES[state.perfis.length%CORES.length],membros:[{nome:val("f-dono").trim()||"Você",papel:"dono"}],origemLocal:true,donoId:(usuarioAtualSync()||{}).id||undefined,config:cfg,modeloCategorias:modeloCat};
   state.perfis.push(p);
   state.categorias=state.categorias.concat(categoriasModelo(p.id,modeloCat));
   state.activeProfileId=p.id;salvar();fecharModal();ir("resumo");
@@ -5075,9 +5111,13 @@ async function conviteAtualizarMembros(){
         p.papelAtual=meu.papel;
         if(meu.papel==="dono"){p.donoId=u.id;delete p.compartilhado;}
         else p.compartilhado=true;
-      }else if(p.compartilhado)p.papelAtual="sem-acesso";
-    }else if(p.compartilhado){
-      p.papelAtual="sem-acesso";
+      }else p.papelAtual="sem-acesso";
+    }else{
+      // Servidor não devolveu nenhum membro deste perfil: membro real
+      // guardado no aparelho é fantasma (ex.: cópia de outro perfil) e
+      // sai da lista — nunca sustenta um "você é Dono" sem prova.
+      p.membros=(p.membros||[]).filter(m=>!m.userId);
+      if(!(p.donoId&&p.donoId===u.id))p.papelAtual="sem-acesso";
     }
   });
   return linhas||[];
@@ -5255,7 +5295,7 @@ function renderPessoasPerfil(){
   if(!conviteGestao)return;
   const p=syncPerfilPorId(conviteGestao.perfilId);if(!p)return fecharModal();
   const u=usuarioAtualSync(),souDono=ehDonoPerfil(p);
-  const rotulo={dono:"👑 Dono",editor:"✏️ Editor",leitor:"👁️ Leitor"};
+  const rotulo={dono:"👑 Dono",editor:"✏️ Editor",leitor:"👁️ Leitor","sem-acesso":"🚫 Sem acesso conferido"};
   const convitesSrv=conviteGestao.convites||[];
   const emailsPendentes=new Set(convitesSrv.map(c=>String(c.email||"").toLowerCase()));
   const reais=(p.membros||[]).filter(m=>m.userId);
@@ -5296,7 +5336,9 @@ function renderPessoasPerfil(){
       ${souDono?`<button class="btn danger" onclick="membroLocalRemover('${p.id}',${idx})">Remover nome</button>`:""}
     </span></div>`;}).join("");
   abrirModal(`<h2>👥 Pessoas e convites</h2>
-  <p class="muted">Perfil <strong>${esc(p.nome)}</strong> • você é ${rotulo[papelNoPerfil(p)]||"leitor"}<br><span class="muted">Versão ${APP_VERSAO.replace("financas-","")} • toque em ✏️ Editar para ajustar nome, e-mail ou papel</span></p>
+  <p class="muted">Perfil <strong>${esc(p.nome)}</strong> • você é ${rotulo[papelNoPerfil(p)]||"leitor"}<br><span class="muted">Conta conectada: <strong>${esc(u?u.email||"":"sem login")}</strong> • código do perfil ${codigoPerfil(p)} • Versão ${APP_VERSAO.replace("financas-","")}</span></p>
+  ${avisoDuplicadoHTML(p)}
+  ${papelNoPerfil(p)==="sem-acesso"?`<div class="aviso">🚫 Seu acesso a este perfil ainda não foi conferido no servidor. Se você foi convidado(a), o convite precisa ser <strong>aceito</strong> com esta conta — convite pendente não dá acesso. Nada foi assumido como seu.</div>`:""}
   ${conviteGestao.erro?`<div class="aviso">⚠️ Não foi possível conferir no servidor: ${esc(conviteGestao.erro)}</div>`:""}
   <h3 style="margin-top:14px">Quem tem acesso</h3>${membros||'<p class="muted">Ninguém ainda.</p>'}
   ${souDono?`<h3 style="margin-top:14px">Convites pendentes</h3>${convites||'<p class="muted">Nenhum convite pendente no servidor.</p>'}
