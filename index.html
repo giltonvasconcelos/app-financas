@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101828">
-<meta name="description" content="Controle financeiro pessoal, familiar e de clientes: contas, cartões, orçamentos e metas.">
+<meta name="description" content="Controle de contas da casa e do negócio, sem conectar seu banco: pessoal, família, MEI e clientes separados, contas, cartões, orçamentos e metas.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
@@ -12,8 +12,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Finanças">
-<title>Finanças — múltiplos perfis</title>
+<meta name="apple-mobile-web-app-title" content="Finanças Casa e Negócio">
+<title>Finanças Casa e Negócio — controle de contas da casa e do negócio</title>
 <script>/* Acessibilidade (27/12/2026): tamanho da letra e contraste salvos
    neste aparelho, aplicados antes da primeira pintura. */
 try{var _f=localStorage.getItem("financasFonte");if(_f==="menor"||_f==="maior"||_f==="muito-maior")document.documentElement.classList.add("fonte-"+_f);
@@ -1203,8 +1203,8 @@ const obValor=nome=>{const el=document.querySelector('input[name="'+nome+'"]:che
 function viewOnboarding(){
   return `<div style="padding-top:8px">
   <div style="font-size:2.2rem">👋</div>
-  <h1 style="margin:6px 0">Bem-vindo ao Finanças</h1>
-  <p class="muted">Suas finanças organizadas, <strong style="color:#fff">perfil por perfil</strong> — pessoal, familiar, MEI ou um para cada cliente, sem misturar. Nesta etapa os dados ficam <strong style="color:#fff">neste aparelho</strong> e você pode exportar tudo quando quiser.</p>
+  <h1 style="margin:6px 0">Bem-vindo ao Finanças Casa e Negócio</h1>
+  <p class="muted">Controle de contas da <strong style="color:#fff">casa e do negócio</strong> — pessoal, família, MEI ou um espaço para cada cliente, sem misturar e sem conectar seu banco. Nesta etapa os dados ficam <strong style="color:#fff">neste aparelho</strong> e você pode exportar tudo quando quiser.</p>
   <div class="card"><strong>1 · Seu primeiro perfil</strong>
     <label style="margin-top:10px">Nome do perfil<input id="ob-nome" value="Familiar" placeholder="Ex.: Familiar, Pessoal, MEI"></label>
     <label>Tipo<select id="ob-tipo"><option value="familiar">Familiar (conjunto)</option><option value="pessoal">Pessoal</option><option value="empresarial">Empresarial / MEI / Cliente</option></select></label>
@@ -1544,7 +1544,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v11-20261227";
+const APP_VERSAO="financas-v12-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -1788,7 +1788,7 @@ function viewEntrada(){
   let corpo="";
   if(entradaSim==="fora"){
     corpo=`<section class="conta-hero" aria-label="Entrar na sua conta">
-      <span class="conta-eyebrow">🌿 Finanças Claras</span>
+      <span class="conta-eyebrow">🌿 Finanças Casa e Negócio</span>
       <h2>Seu dinheiro organizado, em qualquer aparelho</h2>
       <p class="conta-sub">Entre uma vez e leve seus perfis — <strong>pessoal, familiar e de clientes</strong> — do celular para o computador, sem perder o fio das contas.</p>
       <svg class="conta-arte" viewBox="0 0 420 190" role="img" aria-label="Celular e computador sincronizando perfis financeiros">
@@ -1939,7 +1939,7 @@ function viewMais(){
   ${aparenciaHTML()}
   <button class="btn sec" onclick="ir('entrada')">👤 Conta e sincronização</button>
   <button class="btn sec" onclick="ir('privacidade')">🔒 Privacidade, LGPD e Termos de Uso</button>
-  <a class="btn sec" style="display:block;text-align:center;text-decoration:none" href="beneficios.html">✨ Benefícios do Finanças Claras</a>
+  <a class="btn sec" style="display:block;text-align:center;text-decoration:none" href="beneficios.html">✨ Benefícios do Finanças Casa e Negócio</a>
   <a class="btn sec" style="display:block;text-align:center;text-decoration:none" href="planos.html">💎 Ver planos</a>
   <a class="btn sec" style="display:block;text-align:center;text-decoration:none" href="duvidas.html">❓ Dúvidas frequentes</a>
   <a class="btn sec" style="display:block;text-align:center;text-decoration:none" href="demonstracao.html">▶️ Demonstração com dados fictícios</a>
@@ -2444,7 +2444,7 @@ function render(manterFoco){
   const iconesNav={resumo:'<path d="M4 11 12 4l8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-6h4v6"/>',contas:'<path d="M3 9 12 4l9 5"/><path d="M5 10v8M10 10v8M14 10v8M19 10v8"/><path d="M3 21h18"/>',transacoes:'<path d="M4 7h13l-3-3"/><path d="M20 17H7l3 3"/>',cartoes:'<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M7 15h4"/>',mais:'<path d="M4 7h16M4 12h16M4 17h16"/>'};
   document.getElementById("bottomnav").innerHTML=nav.map(([k,l])=>`<button class="${navAtivo===k?"ativo":""}" onclick="${k==="mais"?"abrirGaveta()":`ir('${k}')`}" ${k==="mais"?'aria-haspopup="true"':""} aria-label="${l}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconesNav[k]}</svg><span>${l}</span></button>`).join("");
   const sb=document.getElementById("sidebar");
-  if(sb)sb.innerHTML=semNav?"":`<div class="marca">Finanças Claras</div><div class="muted" style="margin:0 8px">Múltiplos perfis</div>`+menuItensHTML();
+  if(sb)sb.innerHTML=semNav?"":`<div class="marca">Finanças Casa e Negócio</div><div class="muted" style="margin:0 8px">Casa e negócio, sem misturar</div>`+menuItensHTML();
   if(manterFoco){const i=typeof manterFoco==="string"?document.getElementById(manterFoco):$app.querySelector("input");if(i){i.focus();if(i.setSelectionRange&&i.type!=="date")i.setSelectionRange(i.value.length,i.value.length);}}
 }
 function ir(v){view=v;render();window.scrollTo(0,0);}

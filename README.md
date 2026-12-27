@@ -1,4 +1,4 @@
-# Finanças Claras
+# Finanças Casa e Negócio
 
 Controle financeiro pessoal, familiar e de clientes, com múltiplos perfis:
 contas, cartões sem duplicar fatura, orçamentos mensais, metas vinculadas a

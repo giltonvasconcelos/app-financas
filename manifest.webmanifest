@@ -1,6 +1,6 @@
 {
   "background_color": "#101828",
-  "description": "Controle financeiro pessoal, familiar e de clientes: contas, cartões, orçamentos e metas.",
+  "description": "Controle de contas da casa e do negócio, sem conectar seu banco.",
   "display": "standalone",
   "icons": [
     {
@@ -29,10 +29,10 @@
     }
   ],
   "lang": "pt-BR",
-  "name": "Finanças Claras",
+  "name": "Finanças Casa e Negócio",
   "orientation": "portrait",
   "scope": "./",
-  "short_name": "Finanças Claras",
+  "short_name": "Casa e Negócio",
   "start_url": "./index.html",
   "theme_color": "#101828"
 }
