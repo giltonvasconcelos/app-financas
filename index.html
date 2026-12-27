@@ -1562,6 +1562,7 @@ function syncEstado(){
   if(s.contaDonaLocal===undefined)s.contaDonaLocal=null;
   if(s.migracaoConfirmadaPara===undefined)s.migracaoConfirmadaPara=null;
   if(!s.ultimoPullPorConta||typeof s.ultimoPullPorConta!=="object")s.ultimoPullPorConta={};
+  if(!s.reparoPullPorConta||typeof s.reparoPullPorConta!=="object")s.reparoPullPorConta={};
   if(s.trocaContaPendente===undefined)s.trocaContaPendente=null;
   // Legado (pré-isolamento): migração já confirmada com sessão = esta conta
   // é a dona dos dados do aparelho. Adota uma única vez.
@@ -2061,7 +2062,10 @@ function syncMesclar(colecao,remotos){
     if(local&&localEm>=remotoEm)return;
     if(r.excluido_em){
       if(i>=0)lista.splice(i,1);
-      syncEstado().excluidos.push({colecao,id:r.id,perfilId:r.perfil_id||r.id,excluidoEm:r.excluido_em});
+      // Reparo (pull completo) reaplica tombstones: não duplicar o registro.
+      const exc=syncEstado().excluidos;
+      if(!exc.some(x=>x.colecao===colecao&&x.id===r.id))
+        exc.push({colecao,id:r.id,perfilId:r.perfil_id||r.id,excluidoEm:r.excluido_em});
     }else if(i>=0){
       const novoLocal=syncParaLocal(colecao,r);
       if(colecao==="perfis"&&local.papelAtual)novoLocal.papelAtual=local.papelAtual;
@@ -2171,7 +2175,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v24-20261227";
+const APP_VERSAO="financas-v25-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -2336,12 +2340,23 @@ async function syncPush(){
 }
 async function syncPull(){
   if(!SYNC_ATIVO)return {aplicados:0,motivo:"desligado"};
-  const s=syncEstado();const uidPull=s.usuario&&s.usuario.id;let aplicados=0;const cursorPull=(uidPull&&s.ultimoPullPorConta[uidPull])||null;let maior=cursorPull;
+  const s=syncEstado();const uidPull=s.usuario&&s.usuario.id;let aplicados=0;
+  // Reparo uma vez por conta (v25): a paginação antiga, sem desempate,
+  // podia pular linhas com o mesmo atualizado_em (bootstrap) e o cursor
+  // avançava — a linha pulada nunca voltava (diferença de R$ 162,00 no
+  // compartilhamento, 27/12/2026). Na primeira sincronização com a
+  // correção, baixa tudo de novo (cursor zerado só nesta rodada), sem
+  // apagar nada local: a mescla é por id/LWW e edição local mais nova
+  // continua valendo. A marca só grava se o pull completo terminar.
+  const reparoPendente=!!(uidPull&&!s.reparoPullPorConta[uidPull]);
+  const cursorPull=reparoPendente?null:((uidPull&&s.ultimoPullPorConta[uidPull])||null);
+  let maior=cursorPull;
   await syncRenovarSessao(false);
   for(const colecao of Object.keys(COLECOES_SYNC)){
-    // PostgREST corta em 1000 linhas: paginar até esgotar.
+    // PostgREST corta em 1000 linhas: paginar até esgotar. O desempate
+    // por id torna a ordem estável entre páginas (sem pular linha).
     for(let offset=0;;offset+=1000){
-      const q="?select=*&order=atualizado_em.asc&limit=1000&offset="+offset+
+      const q="?select=*&order=atualizado_em.asc,id.asc&limit=1000&offset="+offset+
         (cursorPull?"&atualizado_em=gt."+encodeURIComponent(cursorPull):"");
       const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+COLECOES_SYNC[colecao].tabela+q,
         {headers:syncCabecalhos()});
@@ -2353,9 +2368,74 @@ async function syncPull(){
     }
   }
   s.ultimoPull=maior;if(uidPull)s.ultimoPullPorConta[uidPull]=maior;
+  if(reparoPendente)s.reparoPullPorConta[uidPull]={em:new Date().toISOString(),aplicados};
   try{await conviteAtualizarMembros();}catch(e){console.warn("Membros:",e.message);}
   syncSnapshot=syncFoto();salvar();render();
-  return {aplicados};
+  return {aplicados,reparo:reparoPendente};
+}
+async function syncReparoManual(){
+  // Reparo sob demanda: baixa tudo de novo do servidor e mescla por
+  // id/LWW, sem apagar nada deste aparelho. Útil se um saldo divergir
+  // entre aparelhos.
+  const s=syncEstado();
+  if(!s.usuario||!s.usuario.id)return;
+  if(!confirm("Baixar tudo de novo do servidor para conferir este aparelho?\n\nNada é apagado aqui: o app compara item a item e traz o que faltar. Edição mais nova feita neste aparelho continua valendo."))return;
+  delete s.reparoPullPorConta[s.usuario.id];salvar();
+  const r=await syncAgora();render();
+  const feito=syncEstado().reparoPullPorConta[s.usuario.id];
+  alert(feito?"🩹 Reparo concluído: conferência completa com o servidor feita. Confira o saldo."
+    :"O reparo não terminou ("+((r&&r.erro)||"sem conexão")+") — nada se perdeu; tente de novo com internet.");
+}
+const ROTULOS_COLECOES={perfis:"Perfis",contas:"Contas",cartoes:"Cartões",categorias:"Categorias",transacoes:"Lançamentos",orcamentos:"Orçamentos",metas:"Metas"};
+function syncContagemAparelho(colecao){
+  // Só dados reais: exemplo nunca sincroniza e não entra na conta.
+  const perfisEx=new Set((state.perfis||[]).filter(p=>p.exemplo).map(p=>p.id));
+  return (state[colecao]||[]).filter(e=>!e.exemplo&&!perfisEx.has(e.perfilId)).length;
+}
+async function syncConferirContagem(){
+  // Contador servidor × aparelho: pulo de sincronização aparece nomeado
+  // aqui, em vez de virar diferença de saldo sem explicação.
+  const s=syncEstado();
+  if(!s.usuario||!s.usuario.id)return;
+  await syncRenovarSessao(false);
+  const linhas=[];
+  for(const colecao of Object.keys(COLECOES_SYNC)){
+    let servidor=null,erro=null;
+    try{
+      const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+COLECOES_SYNC[colecao].tabela+
+        "?select=id&excluido_em=is.null",
+        {method:"HEAD",headers:Object.assign({},syncCabecalhos(),{"Prefer":"count=exact"})});
+      if(!resp.ok)throw new Error("HTTP "+resp.status);
+      const faixa=resp.headers.get("content-range")||"";
+      servidor=parseInt(faixa.split("/")[1],10);
+      if(isNaN(servidor))throw new Error("sem contagem");
+    }catch(e){erro=e.message;}
+    linhas.push({colecao,rotulo:ROTULOS_COLECOES[colecao]||colecao,
+      servidor,aparelho:syncContagemAparelho(colecao),erro});
+  }
+  s.conferenciaContagem={uid:s.usuario.id,em:new Date().toISOString(),fila:s.fila.length,linhas};
+  salvar();render();
+}
+function syncContagemHTML(){
+  const s=syncEstado(),c=s.conferenciaContagem;
+  if(!c||!s.usuario||c.uid!==s.usuario.id)return "";
+  const quando=new Date(c.em).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+  const divergentes=c.linhas.filter(l=>l.erro||l.servidor!==l.aparelho);
+  return `<div style="margin-top:12px">
+    <strong>🔢 Servidor × aparelho</strong> <span class="muted">(conferido em ${quando})</span>
+    <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:.92rem">
+      <tr><th style="text-align:left;padding:4px 6px">Item</th><th style="text-align:right;padding:4px 6px">Servidor</th><th style="text-align:right;padding:4px 6px">Aparelho</th><th style="padding:4px 6px"></th></tr>
+      ${c.linhas.map(l=>`<tr>
+        <td style="padding:4px 6px;border-top:1px solid rgba(128,128,128,.35)">${esc(l.rotulo)}</td>
+        <td style="padding:4px 6px;border-top:1px solid rgba(128,128,128,.35);text-align:right">${l.erro?"—":l.servidor.toLocaleString("pt-BR")}</td>
+        <td style="padding:4px 6px;border-top:1px solid rgba(128,128,128,.35);text-align:right">${l.aparelho.toLocaleString("pt-BR")}</td>
+        <td style="padding:4px 6px;border-top:1px solid rgba(128,128,128,.35);text-align:center">${l.erro?`<span title="${esc(l.erro)}">⚠️</span>`:l.servidor===l.aparelho?"✅":"⚠️"}</td>
+      </tr>`).join("")}
+    </table>
+    ${divergentes.length
+      ?`<p class="muted" style="margin-top:8px">⚠️ Há diferença de contagem. ${c.fila?`Há ${c.fila} item(ns) na fila para subir — sincronize e confira de novo.`:"Use “Baixar tudo de novo (reparo)” para trazer o que faltar; se o aparelho tiver mais, sincronize para subir."}</p>`
+      :`<p class="muted" style="margin-top:8px">✅ Contagens iguais: este aparelho tem tudo o que está no servidor para a sua conta.</p>`}
+  </div>`;
 }
 let syncEmAndamento=null;
 function syncAgora(){
@@ -2616,7 +2696,11 @@ function viewEntrada(){
       ${syncEstado().trocaContaPendente?`<button class="btn" onclick="entradaTrocaManter()">Manter neste aparelho, sem enviar (recomendado)</button>
       <button class="btn sec" onclick="entradaTrocaEnviar()">Enviar estes dados para esta conta</button>
       <button class="btn sec" onclick="entradaTrocaApagar()">Apagar deste aparelho e baixar os desta conta</button>`
-      :syncEstado().migracaoPendente?`<button class="btn" onclick="entradaConfirmarMigracao()">Confirmar migração e sincronizar</button>`:`<button class="btn sec" onclick="syncAgora().then(render)">Sincronizar agora</button>`}
+      :syncEstado().migracaoPendente?`<button class="btn" onclick="entradaConfirmarMigracao()">Confirmar migração e sincronizar</button>`:`<button class="btn sec" onclick="syncAgora().then(render)">Sincronizar agora</button>
+      <button class="btn sec" onclick="syncConferirContagem()">🔢 Conferir contagem: servidor × aparelho</button>
+      <button class="btn sec" onclick="syncReparoManual()">🩹 Baixar tudo de novo (reparo)</button>
+      ${(()=>{const r=usuario&&syncEstado().reparoPullPorConta[usuario.id];return r?`<p class="muted" style="margin-top:8px;font-size:.85rem">🩹 Reparo de sincronização concluído em ${new Date(r.em).toLocaleDateString("pt-BR")} — conferência completa com o servidor já feita neste aparelho.</p>`:`<p class="muted" style="margin-top:8px;font-size:.85rem">🩹 Na próxima sincronização, o app faz uma conferência completa com o servidor (reparo) para garantir que nenhum lançamento ficou para trás.</p>`;})()}
+      ${syncContagemHTML()}`}
       <button class="btn sec" onclick="entradaSair()">Sair da conta</button>
       <p class="muted" style="margin-top:10px;font-size:.85rem">Sair não apaga nada: os dados continuam neste aparelho e na sua conta.</p>
       <p class="muted" style="margin-top:4px;font-size:.75rem">Versão do app: ${APP_VERSAO}</p>
@@ -2967,9 +3051,9 @@ function relPadrao(){
   const [a,m]=mesAtual.split("-").map(Number);
   const ultimo=new Date(a,m,0).getDate();
   return {de:mesAtual+"-01",ate:mesAtual+"-"+String(ultimo).padStart(2,"0"),
-    conta:"",cartao:"",tipo:"todos",categoria:"",subcategoria:"",status:"todos",quem:"",busca:"",agrupar:"cronologico",recorrencia:""};
+    conta:"",cartao:"",tipo:"todos",categoria:"",subcategoria:"",status:"todos",quem:"",busca:"",valor:"",valorModo:"exato",agrupar:"cronologico",recorrencia:""};
 }
-function relF(){if(!relFiltro)relFiltro=relPadrao();if(!relFiltro.agrupar)relFiltro.agrupar="cronologico";return relFiltro;}
+function relF(){if(!relFiltro)relFiltro=relPadrao();if(!relFiltro.agrupar)relFiltro.agrupar="cronologico";if(typeof relFiltro.valor!=="string")relFiltro.valor="";if(!["exato","minimo","maximo"].includes(relFiltro.valorModo))relFiltro.valorModo="exato";return relFiltro;}
 function relAtalho(k){
   const f=relF();const hoje=new Date();const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
   if(k==="mes"){f.de=iso(new Date(hoje.getFullYear(),hoje.getMonth(),1));f.ate=iso(new Date(hoje.getFullYear(),hoje.getMonth()+1,0));}
@@ -2984,7 +3068,7 @@ function relSet(campo,valor){
   if(campo==="conta"&&valor&&f.cartao==="so_cartao")f.cartao="";
   if(campo==="categoria")f.subcategoria="";
   if(campo==="tipo"){f.categoria="";f.subcategoria="";if(valor!=="despesa")f.recorrencia="";}
-  render(campo==="busca"?"rel-busca":false);
+  render(campo==="busca"?"rel-busca":campo==="valor"?"rel-valor":false);
 }
 function relLimpar(){const agrupar=relF().agrupar;relFiltro=relPadrao();relFiltro.agrupar=agrupar;render();}
 function relAgrupar(k){relF().agrupar=k;render();}
@@ -2999,9 +3083,22 @@ function relValorRecorte(t,f){
     return Math.round(t.rateio.filter(r=>alvo.includes(r.categoriaId)).reduce((s,r)=>s+r.valor,0)*100)/100;
   return t.valor;
 }
+/* Busca por valor (Gilton 27/12/2026): aceita 162, 162,00, R$ 162,00
+   e 1.234,56. Retorna centavos (inteiro, sem sinal) ou null se vazio/inválido. */
+function relValorCentavos(texto){
+  let s=String(texto??"").trim().replace(/R\$\s*/i,"").replace(/\s+/g,"");
+  if(!s||!/^-?[\d.,]+$/.test(s))return null;
+  s=s.replace(/^-/,"");
+  if(s.includes(","))s=s.replace(/\./g,"").replace(",",".");
+  else if(/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,"");
+  const v=Number(s);
+  return Number.isFinite(v)?Math.round(Math.abs(v)*100):null;
+}
 function relatorioDados(){
   const f=relF();const alvo=relCatsAlvo(f);
   const buscaRel=f.busca.trim().toLowerCase();
+  const valorBuscaTxt=String(f.valor||"").trim();
+  const valorBuscaCent=relValorCentavos(valorBuscaTxt);
   const itens=doPerfil(state.transacoes)
     .filter(t=>{
       // Compra no cartão entra pelo mês da fatura (igual ao Resumo/fluxo),
@@ -3029,8 +3126,18 @@ function relatorioDados(){
       if(f.status==="pago"&&!t.pago)return false;
       if(f.status==="pendente"&&t.pago)return false;
       if(f.quem&&(t.criadoPor||"")!==f.quem)return false;
+      if(valorBuscaTxt){
+        if(valorBuscaCent===null)return false;
+        const candidatos=[relValorRecorte(t,f),...(t.rateio?t.rateio.map(r=>r.valor):[])];
+        const bate=candidatos.some(v=>{
+          const c=Math.round(Math.abs(v)*100);
+          return f.valorModo==="minimo"?c>=valorBuscaCent:f.valorModo==="maximo"?c<=valorBuscaCent:c===valorBuscaCent;
+        });
+        if(!bate)return false;
+      }
       if(buscaRel){
-        const texto=(t.descricao+" "+catLabel(t.categoriaId)+" "+(t.rateio?t.rateio.map(r=>catLabel(r.categoriaId)).join(" "):"")+" "+(t.tags||[]).join(" ")+" "+contaNome(t.contaId)+" "+cartaoNome(t.cartaoId||t.faturaCartaoId)+" "+(t.criadoPor||"")).toLowerCase();
+        const valoresTxt=[t.valor,...(t.rateio?t.rateio.map(r=>r.valor):[])].map(v=>fmt(Math.abs(v))+" "+Math.abs(v).toFixed(2).replace(".",",")).join(" ");
+        const texto=(t.descricao+" "+catLabel(t.categoriaId)+" "+(t.rateio?t.rateio.map(r=>catLabel(r.categoriaId)).join(" "):"")+" "+(t.tags||[]).join(" ")+" "+contaNome(t.contaId)+" "+cartaoNome(t.cartaoId||t.faturaCartaoId)+" "+(t.criadoPor||"")+" "+valoresTxt).toLowerCase();
         if(!texto.includes(buscaRel))return false;
       }
       return true;
@@ -3061,6 +3168,11 @@ function relDescricaoFiltros(f){
   if(f.recorrencia)partes.push("Recorrência: "+({fixas:"fixas",parceladas:"parceladas",variaveis:"variáveis"}[f.recorrencia]||f.recorrencia));
   if(f.quem)partes.push("Quem lançou: "+f.quem);
   if(f.busca)partes.push('Busca: "'+f.busca+'"');
+  if(String(f.valor||"").trim()){
+    const cent=relValorCentavos(f.valor);
+    const modo={exato:"exatamente",minimo:"a partir de",maximo:"até"}[f.valorModo]||"exatamente";
+    partes.push("Valor: "+modo+" "+(cent===null?('"'+f.valor+'" (inválido)'):fmt(cent/100)));
+  }
   partes.push("Agrupamento: "+({cronologico:"cronológico",cartao:"por cartão",categoria:"por categoria"}[f.agrupar]||"cronológico"));
   return partes.join(" • ");
 }
@@ -3110,8 +3222,12 @@ function viewRelatorios(){
       <div><label>Categoria</label><select onchange="relSet('categoria',this.value)">${opt("","Todas as categorias",f.categoria)}${pais.map(c=>opt(c.id,c.nome+(f.tipo==="todos"?" ("+c.tipo+")":""),f.categoria)).join("")}</select></div>
       <div><label>Subcategoria</label><select onchange="relSet('subcategoria',this.value)" ${f.categoria?"":"disabled"}>${opt("","Todas as subcategorias",f.subcategoria)}${subs.map(c=>opt(c.id,c.nome,f.subcategoria)).join("")}</select></div>
       <div><label>Quem lançou</label><select onchange="relSet('quem',this.value)">${opt("","Todas as pessoas",f.quem)}${quemOpcoes.map(q=>opt(q,q,f.quem)).join("")}</select></div>
-      <div><label>Busca</label><input id="rel-busca" placeholder="Descrição, categoria, tag…" value="${esc(f.busca)}" oninput="relSet('busca',this.value)"></div>
+      <div><label>Busca</label><input id="rel-busca" placeholder="Descrição, categoria, tag ou valor…" value="${esc(f.busca)}" oninput="relSet('busca',this.value)"></div>
+      <div><label>Valor — como buscar</label><select onchange="relSet('valorModo',this.value)">${opt("exato","Exatamente",f.valorModo)}${opt("minimo","A partir de",f.valorModo)}${opt("maximo","Até",f.valorModo)}</select></div>
+      <div><label>Valor (R$)</label><input id="rel-valor" inputmode="decimal" placeholder="Ex.: 162,00" value="${esc(f.valor)}" oninput="relSet('valor',this.value)"></div>
     </div>
+    <p class="muted" style="margin:0 0 10px">Pesquisar por valor: digite <strong>162</strong>, <strong>162,00</strong> ou <strong>1.234,56</strong>. Campo vazio = todos os valores. Também encontra parte de lançamento dividido em categorias (rateio).</p>
+    ${String(f.valor||"").trim()&&relValorCentavos(f.valor)===null?'<div class="aviso">Valor inválido — digite só números, como 162,00.</div>':""}
     <button class="btn sec" onclick="relLimpar()">Limpar filtros</button>
   </div>
   <p class="muted" style="margin-top:12px">${esc(relDescricaoFiltros(f))}</p>
