@@ -47,6 +47,34 @@ h1{font-size:1.6rem}h2{font-size:1.15rem;margin:18px 0 10px}
 .btn{background:var(--accent);color:#fff;font-weight:700;border-radius:16px;padding:14px;width:100%;margin-top:12px}
 .btn.sec{background:var(--card2)}
 .btn.danger{background:#5a2430}
+/* Conta e sincronização — tela de entrada acolhedora (27/12/2026, aguardando aval) */
+.conta-hero{position:relative;overflow:hidden;border-radius:26px;margin-top:16px;padding:26px 22px 22px;background:linear-gradient(140deg,#0d3b4c 0%,#0f5f5c 52%,#14b4a0 115%);box-shadow:0 18px 40px rgba(0,0,0,.35)}
+.conta-hero:before{content:"";position:absolute;width:280px;height:280px;border-radius:50%;right:-110px;top:-130px;background:radial-gradient(circle,rgba(240,180,60,.55),rgba(240,180,60,0) 68%)}
+.conta-hero:after{content:"";position:absolute;width:220px;height:220px;border-radius:50%;left:-90px;bottom:-130px;background:radial-gradient(circle,rgba(90,160,255,.5),rgba(90,160,255,0) 68%)}
+.conta-hero>*{position:relative;z-index:1}
+.conta-eyebrow{display:inline-flex;align-items:center;gap:8px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:6px 12px;font-size:.78rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.conta-hero h2{font-size:1.85rem;line-height:1.12;margin:16px 0 10px;letter-spacing:-.01em}
+.conta-hero .conta-sub{color:#d9f3ee;font-size:1rem;line-height:1.5}
+.conta-arte{display:block;width:100%;max-width:420px;margin:18px auto 4px}
+.conta-beneficios{display:grid;gap:10px;margin-top:16px}
+.conta-beneficio{display:flex;gap:12px;align-items:flex-start;background:rgba(8,32,44,.38);border:1px solid rgba(255,255,255,.16);border-radius:18px;padding:13px 14px;text-align:left}
+.conta-beneficio .ic{flex:none;width:38px;height:38px;border-radius:13px;display:flex;align-items:center;justify-content:center;background:#fff;color:#0d5f5c}
+.conta-beneficio strong{display:block;font-size:.98rem}
+.conta-beneficio span{color:#cfe9e4;font-size:.88rem;line-height:1.42}
+.conta-acoes{margin-top:18px;display:grid;gap:10px}
+.conta-acoes .btn{margin-top:0;display:flex;align-items:center;justify-content:center;gap:10px;font-size:1rem;padding:15px 14px}
+.btn.google{background:#fff;color:#1f2a37;box-shadow:0 8px 20px rgba(0,0,0,.22)}
+.btn.google:active{transform:translateY(1px)}
+.btn.conta-sec{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff}
+.btn.conta-ghost{background:transparent;color:#e8f6f3;text-decoration:underline;text-underline-offset:3px;padding:10px}
+.conta-priv{color:#cfe9e4;font-size:.84rem;line-height:1.5;text-align:center;margin-top:14px}
+.conta-passos{display:grid;gap:12px;margin-top:12px}
+.conta-passo{display:flex;gap:12px;align-items:flex-start}
+.conta-passo .n{flex:none;width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
+.conta-passo p{color:var(--muted);font-size:.92rem;line-height:1.5}
+.conta-passo strong{color:#fff}
+@media(min-width:640px){.conta-hero{padding:34px 34px 28px}.conta-hero h2{font-size:2.25rem}.conta-beneficios{grid-template-columns:1fr 1fr 1fr}.conta-beneficio{flex-direction:column}}
+
 .tabs{display:flex;gap:8px;margin:14px 0;flex-wrap:wrap}
 .tabs button{background:var(--card2);border-radius:999px;padding:9px 14px;font-weight:600;font-size:.88rem}
 .tabs button.ativo{background:var(--accent);color:#fff}
@@ -203,7 +231,13 @@ button.barra-col{background:none;color:inherit;font:inherit}
 <script>
 "use strict";
 const KEY="financasAppV1";
-const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+/* Sincronização: DESLIGADA até a sessão guiada Supabase + Google
+   (roteiro-sessao-supabase-google.md) e o teste em dois aparelhos.
+   Ligar = SYNC_ATIVO=true + preencher url/anonKey (chave pública;
+   service_role NUNCA entra no app). */
+const SYNC_CONFIG={url:"https://udypjodxprkhfqdfmedm.supabase.co",anonKey:"sb_publishable_eQAhxqCx67kCBUfCpeoKhw_pJBbkv8P"};
+const SYNC_ATIVO=!!(SYNC_CONFIG.url&&SYNC_CONFIG.anonKey&&!SYNC_CONFIG.anonKey.startsWith("COLE_"));
+const uid=()=>(window.crypto&&crypto.randomUUID)?crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==="x"?r:(r&0x3|0x8)).toString(16);});
 const hojeISO=()=>new Date().toISOString().slice(0,10);
 const CORES=["#14b4a0","#5aa0ff","#f0b43c","#c86ef0","#f0646e","#3cd296","#f08c3c","#6ee0f0"];
 const CATS_PADRAO=[
@@ -344,6 +378,7 @@ function normalizar(s){
   s.categorias=s.categorias||[];s.transacoes=s.transacoes||[];s.orcamentos=Array.isArray(s.orcamentos)?s.orcamentos:[];s.metas=Array.isArray(s.metas)?s.metas:[];
   s.metas.forEach(m=>{if(!Array.isArray(m.aportes))m.aportes=[];if(!m.modo)m.modo="saldo";});
   normalizarPlano(s);
+  if(!s.sync||typeof s.sync!=="object")s.sync={fila:[],excluidos:[],ultimoPull:null,deviceId:null,usuario:null};
   if(s.onboardingPendente===undefined)s.onboardingPendente=false;
   s.perfis.forEach(p=>{p.membros=p.membros||[{nome:"Você",papel:"dono"}];configPerfil(p);});
   s.transacoes.forEach(t=>{
@@ -360,7 +395,7 @@ function carregar(){
   try{const raw=localStorage.getItem(KEY);if(raw){const s=normalizar(JSON.parse(raw));localStorage.setItem(KEY,JSON.stringify(s));return s;}}catch(e){}
   const s=seed();localStorage.setItem(KEY,JSON.stringify(s));return s;
 }
-function salvar(){localStorage.setItem(KEY,JSON.stringify(state));}
+function salvar(){if(SYNC_ATIVO)syncObservar();localStorage.setItem(KEY,JSON.stringify(state));}
 const perfilAtivo=()=>state.perfis.find(p=>p.id===state.activeProfileId)||state.perfis[0];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function fmt(v){if(state.privado)return "R$ ••••";return v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});}
@@ -1135,6 +1170,362 @@ function executarExclusaoDados(){
   alert("✅ Dados locais excluídos. O app voltou ao primeiro uso.");
 }
 
+
+/* ---------- Sincronização offline-first (DESLIGADA) ----------
+   Preparado em 26/12/2026 para a sessão guiada Supabase + Google
+   (roteiro-sessao-supabase-google.md). Com SYNC_ATIVO=false nada muda:
+   sem rede, sem fila, sem carimbo — o app segue 100% local.
+   Ao ligar (só depois da sessão e do teste em dois aparelhos):
+   - ids novos já nascem UUID; ids antigos são remapeados no bootstrap;
+   - salvar() observa o diff, carimba atualizadoEm e enfileira;
+   - exclusão vira tombstone (excluido_em), nunca some do servidor;
+   - push/pull via REST do Supabase (sem SDK/CDN, funciona no PWA);
+   - conflito: vale o atualizado_em mais recente (LWW). */
+const COLECOES_SYNC={
+  perfis:{tabela:"perfis_financeiros",campos:{nome:"nome",tipo:"tipo",cor:"cor",modeloCategorias:"modelo_categorias"}},
+  contas:{tabela:"contas",campos:{perfilId:"perfil_id",nome:"nome",tipo:"tipo",saldoInicial:"saldo_inicial",cor:"cor",principal:"principal",foraSoma:"fora_soma",arquivada:"arquivada"}},
+  cartoes:{tabela:"cartoes",campos:{perfilId:"perfil_id",nome:"nome",bandeira:"bandeira",limite:"limite",diaFechamento:"dia_fechamento",diaVencimento:"dia_vencimento",contaPagamentoId:"conta_pagamento_id",arquivado:"arquivado"}},
+  categorias:{tabela:"categorias",campos:{perfilId:"perfil_id",nome:"nome",tipo:"tipo",paiId:"pai_id",cor:"cor",icone:"icone",arquivada:"arquivada"}},
+  transacoes:{tabela:"transacoes",campos:{perfilId:"perfil_id",contaId:"conta_id",contaDestinoId:"conta_destino_id",cartaoId:"cartao_id",faturaCartaoId:"fatura_cartao_id",categoriaId:"categoria_id",tipo:"tipo",valor:"valor",data:"data",descricao:"descricao",pago:"pago",faturaPaga:"fatura_paga",faturaMes:"fatura_mes",tags:"tags",observacao:"observacao",serieId:"serie_id",compraId:"compra_id",rateio:"rateio",antecipadaDe:"antecipada_de",parcelaNum:"parcela_num",parcelaTotal:"parcela_total",anexoNome:"anexo_url",criadoPor:"criado_por_nome"}},
+  orcamentos:{tabela:"orcamentos",campos:{perfilId:"perfil_id",categoriaId:"categoria_id",subcategoriaId:"subcategoria_id",mes:"ano_mes",limite:"limite"}},
+  metas:{tabela:"metas",campos:{perfilId:"perfil_id",nome:"nome",valorAlvo:"valor_alvo",prazo:"prazo",contaId:"conta_id",modo:"modo"}}
+};
+const ehUuid=s=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s||""));
+function syncEstado(){
+  if(!state.sync||typeof state.sync!=="object")state.sync={};
+  const s=state.sync;
+  if(!Array.isArray(s.fila))s.fila=[];
+  if(!Array.isArray(s.excluidos))s.excluidos=[];
+  if(s.ultimoPull===undefined)s.ultimoPull=null;
+  if(!s.deviceId)s.deviceId=uid();
+  if(s.usuario===undefined)s.usuario=null;
+  return s;
+}
+let syncSnapshot=null;
+function syncFoto(){
+  const foto={};
+  Object.keys(COLECOES_SYNC).forEach(c=>{
+    foto[c]={};
+    (state[c]||[]).forEach(e=>{foto[c][e.id]=JSON.stringify(e);});
+  });
+  return foto;
+}
+function syncEnfileirar(colecao,id,op,perfilId){
+  const s=syncEstado();
+  s.fila=s.fila.filter(f=>!(f.colecao===colecao&&f.id===id));
+  s.fila.push({colecao,id,op,perfilId:perfilId||null,em:new Date().toISOString(),tentativas:0});
+}
+function syncObservar(){
+  // Chamado por salvar() só com a flag ligada: diff contra a foto anterior.
+  if(!syncSnapshot){syncSnapshot=syncFoto();return;}
+  const agora=new Date().toISOString(), foto=syncFoto();
+  Object.keys(COLECOES_SYNC).forEach(c=>{
+    const antes=syncSnapshot[c]||{}, depois=foto[c]||{};
+    Object.keys(depois).forEach(id=>{
+      if(antes[id]!==depois[id]){
+        const e=(state[c]||[]).find(x=>x.id===id);
+        if(e){e.atualizadoEm=agora;syncEnfileirar(c,id,"upsert",e.perfilId||id);}
+      }
+    });
+    Object.keys(antes).forEach(id=>{
+      if(!(id in depois)){
+        const velho=JSON.parse(antes[id]);
+        syncEstado().excluidos.push({colecao:c,id,perfilId:velho.perfilId||id,excluidoEm:agora});
+        syncEnfileirar(c,id,"delete",velho.perfilId||id);
+      }
+    });
+  });
+  syncSnapshot=syncFoto();
+}
+function migrarIdsParaUuid(){
+  // Bootstrap da 1ª sincronização: id local antigo -> UUID, com referências.
+  const mapa={};
+  const novo=id=>{if(!id||ehUuid(id))return id;if(!mapa[id])mapa[id]=uid();return mapa[id];};
+  Object.keys(COLECOES_SYNC).forEach(c=>(state[c]||[]).forEach(e=>{e.id=novo(e.id);}));
+  const refs=["perfilId","contaId","contaDestinoId","cartaoId","faturaCartaoId",
+    "categoriaId","paiId","contaPagamentoId","subcategoriaId","serieId","compraId"];
+  Object.keys(COLECOES_SYNC).forEach(c=>(state[c]||[]).forEach(e=>{
+    refs.forEach(r=>{if(e[r])e[r]=novo(e[r]);});
+    if(Array.isArray(e.rateio))e.rateio.forEach(r=>{if(r.categoriaId)r.categoriaId=novo(r.categoriaId);});
+    if(Array.isArray(e.aportes))e.aportes.forEach(a=>{a.id=novo(a.id);});
+  }));
+  if(state.activeProfileId)state.activeProfileId=novo(state.activeProfileId);
+  return Object.keys(mapa).length;
+}
+function syncBootstrap(){
+  const remapeados=migrarIdsParaUuid(), agora=new Date().toISOString();
+  Object.keys(COLECOES_SYNC).forEach(c=>(state[c]||[]).forEach(e=>{
+    if(!e.atualizadoEm)e.atualizadoEm=agora;
+    syncEnfileirar(c,e.id,"upsert",e.perfilId||e.id);
+  }));
+  syncSnapshot=syncFoto();
+  return remapeados;
+}
+function syncParaRemoto(colecao,e){
+  const cfg=COLECOES_SYNC[colecao], out={id:e.id}, extra={};
+  Object.entries(cfg.campos).forEach(([local,remoto])=>{
+    if(e[local]!==undefined)out[remoto]=e[local];
+  });
+  Object.keys(e).forEach(k=>{
+    if(k!=="id"&&k!=="atualizadoEm"&&!(k in cfg.campos))extra[k]=e[k];
+  });
+  if(colecao!=="orcamentos")out.extra=extra;
+  out.atualizado_em=e.atualizadoEm||new Date().toISOString();
+  out.excluido_em=null;
+  if(colecao==="perfis")out.dono_id=syncEstado().usuario&&syncEstado().usuario.id;
+  return out;
+}
+function syncParaLocal(colecao,r){
+  const cfg=COLECOES_SYNC[colecao], e=Object.assign({},r.extra||{},{id:r.id});
+  Object.entries(cfg.campos).forEach(([local,remoto])=>{
+    if(r[remoto]!==undefined)e[local]=r[remoto];
+  });
+  e.atualizadoEm=r.atualizado_em;
+  return e;
+}
+function syncMesclar(colecao,remotos){
+  // LWW por atualizado_em; tombstone remoto remove local sem ressuscitar.
+  let aplicados=0;
+  (remotos||[]).forEach(r=>{
+    const lista=state[colecao]||(state[colecao]=[]);
+    const i=lista.findIndex(x=>x.id===r.id);
+    const local=i>=0?lista[i]:null;
+    const remotoEm=Date.parse(r.atualizado_em||0)||0;
+    const localEm=local?Date.parse(local.atualizadoEm||0)||0:0;
+    if(local&&localEm>=remotoEm)return;
+    if(r.excluido_em){
+      if(i>=0)lista.splice(i,1);
+      syncEstado().excluidos.push({colecao,id:r.id,perfilId:r.perfil_id||r.id,excluidoEm:r.excluido_em});
+    }else if(i>=0)lista[i]=syncParaLocal(colecao,r);
+    else lista.push(syncParaLocal(colecao,r));
+    aplicados++;
+  });
+  return aplicados;
+}
+function syncCabecalhos(){
+  const s=syncEstado();
+  return {"apikey":SYNC_CONFIG.anonKey,
+    "Authorization":"Bearer "+((s.sessao&&s.sessao.access_token)||SYNC_CONFIG.anonKey),
+    "Content-Type":"application/json"};
+}
+async function syncPush(){
+  if(!SYNC_ATIVO)return {enviados:0,motivo:"desligado"};
+  const s=syncEstado();let enviados=0;
+  for(const colecao of Object.keys(COLECOES_SYNC)){
+    const itens=s.fila.filter(f=>f.colecao===colecao);
+    if(!itens.length)continue;
+    const linhas=itens.map(f=>{
+      if(f.op==="delete")return {id:f.id,perfil_id:f.perfilId===f.id?undefined:f.perfilId,
+        atualizado_em:f.em,excluido_em:f.em};
+      const e=(state[colecao]||[]).find(x=>x.id===f.id);
+      return e?syncParaRemoto(colecao,e):null;
+    }).filter(Boolean);
+    if(!linhas.length)continue;
+    const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+COLECOES_SYNC[colecao].tabela,{
+      method:"POST",
+      headers:Object.assign(syncCabecalhos(),{"Prefer":"resolution=merge-duplicates,return=minimal"}),
+      body:JSON.stringify(linhas)});
+    if(!resp.ok)throw new Error("push "+colecao+": HTTP "+resp.status);
+    const ids=new Set(itens.map(f=>f.id));
+    s.fila=s.fila.filter(f=>!(f.colecao===colecao&&ids.has(f.id)));
+    enviados+=itens.length;
+  }
+  syncSnapshot=syncFoto();salvar();
+  return {enviados};
+}
+async function syncPull(){
+  if(!SYNC_ATIVO)return {aplicados:0,motivo:"desligado"};
+  const s=syncEstado();let aplicados=0,maior=s.ultimoPull;
+  for(const colecao of Object.keys(COLECOES_SYNC)){
+    const q="?select=*&order=atualizado_em.asc"+
+      (s.ultimoPull?"&atualizado_em=gt."+encodeURIComponent(s.ultimoPull):"");
+    const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+COLECOES_SYNC[colecao].tabela+q,
+      {headers:syncCabecalhos()});
+    if(!resp.ok)throw new Error("pull "+colecao+": HTTP "+resp.status);
+    const linhas=await resp.json();
+    aplicados+=syncMesclar(colecao,linhas);
+    linhas.forEach(r=>{if(!maior||r.atualizado_em>maior)maior=r.atualizado_em;});
+  }
+  s.ultimoPull=maior;syncSnapshot=syncFoto();salvar();render();
+  return {aplicados};
+}
+async function syncAgora(){
+  if(!SYNC_ATIVO)return;
+  try{await syncPush();await syncPull();}
+  catch(e){console.warn("Sincronização pendente (fila preservada):",e.message);}
+}
+function syncEntrarGoogle(){
+  if(!SYNC_ATIVO)return;
+  const volta=location.origin+location.pathname+"?retorno=google";
+  location.href=SYNC_CONFIG.url+"/auth/v1/authorize?provider=google&redirect_to="+
+    encodeURIComponent(volta);
+}
+async function syncEnviarCodigoEmail(email){
+  // Código de acesso por e-mail, sem senha (aprovado em 26/12/2026).
+  if(!SYNC_ATIVO)return {enviado:false,motivo:"desligado"};
+  const resp=await fetch(SYNC_CONFIG.url+"/auth/v1/otp",{method:"POST",
+    headers:{"apikey":SYNC_CONFIG.anonKey,"Content-Type":"application/json"},
+    body:JSON.stringify({email,create_user:true})});
+  if(!resp.ok)throw new Error("enviar código: HTTP "+resp.status);
+  return {enviado:true};
+}
+async function syncConfirmarCodigoEmail(email,codigo){
+  if(!SYNC_ATIVO)return {entrou:false,motivo:"desligado"};
+  const resp=await fetch(SYNC_CONFIG.url+"/auth/v1/verify",{method:"POST",
+    headers:{"apikey":SYNC_CONFIG.anonKey,"Content-Type":"application/json"},
+    body:JSON.stringify({type:"email",email,token:String(codigo).trim()})});
+  if(!resp.ok)throw new Error("código inválido ou expirado (HTTP "+resp.status+")");
+  const sessao=await resp.json(), s=syncEstado();
+  s.sessao={access_token:sessao.access_token,refresh_token:sessao.refresh_token,
+    expiraEm:Date.now()+1000*(sessao.expires_in||3600)};
+  if(sessao.user)s.usuario={id:sessao.user.id,email:sessao.user.email};
+  salvar();
+  return {entrou:true};
+}
+let syncErroRetorno="";
+function syncCapturarSessao(){
+  // Volta do Google: retorno limpo ?retorno=google, tokens no # sem rota.
+  if(location.hash.includes("error")){
+    const pe=new URLSearchParams(location.hash.slice(1));
+    syncErroRetorno=pe.get("error_description")||pe.get("error")||"Login recusado.";
+    history.replaceState(null,"",location.pathname);
+    return false;
+  }
+  if(!SYNC_ATIVO||!location.hash.includes("access_token"))return false;
+  const p=new URLSearchParams(location.hash.slice(1)), s=syncEstado();
+  s.sessao={access_token:p.get("access_token"),refresh_token:p.get("refresh_token"),
+    expiraEm:Date.now()+1000*(parseInt(p.get("expires_in"),10)||3600)};
+  try{const jwt=JSON.parse(atob(p.get("access_token").split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));
+    s.usuario={id:jwt.sub,email:jwt.email||""};}catch(e){}
+  if(!s.migracaoConfirmada)s.migracaoPendente=true;
+  history.replaceState(null,"",location.pathname);
+  salvar();
+  return true;
+}
+if(typeof window!=="undefined"){
+  window.addEventListener("online",()=>{if(SYNC_ATIVO)syncAgora();});
+}
+
+/* ---------- Conta e sincronização ---------- */
+let entradaSim="fora", entradaEmail="";
+function simEntrada(etapa){entradaSim=etapa;render();}
+async function entradaGoogle(){try{syncEntrarGoogle();}catch(e){alert(e.message);}}
+async function entradaEnviarCodigo(){
+  entradaEmail=(document.getElementById("entrada-email")||{}).value||"";
+  try{await syncEnviarCodigoEmail(entradaEmail.trim());simEntrada("codigo");}
+  catch(e){alert("Não foi possível enviar o código: "+e.message);}
+}
+async function entradaConfirmarCodigo(){
+  const codigo=(document.getElementById("entrada-codigo")||{}).value||"";
+  try{await syncConfirmarCodigoEmail(entradaEmail.trim(),codigo);
+    const s=syncEstado();if(!s.migracaoConfirmada)s.migracaoPendente=true;salvar();render();}
+  catch(e){alert(e.message);}
+}
+async function entradaConfirmarMigracao(){
+  if(!confirm("Enviar os dados deste aparelho para a sua conta e sincronizar? Faça backup antes se quiser voltar atrás."))return;
+  const s=syncEstado();s.migracaoPendente=false;s.migracaoConfirmada=true;
+  syncBootstrap();salvar();await syncAgora();render();
+  alert("Sincronização ligada. Sem internet, o app continua offline e envia ao reconectar.");
+}
+function entradaSair(){const s=syncEstado();s.sessao=null;s.usuario=null;salvar();render();}
+function viewEntrada(){
+  const fila=syncEstado().fila.length;
+  const sessao=syncEstado().sessao, usuario=syncEstado().usuario;
+  if(sessao&&entradaSim!=="offline")entradaSim="dentro";
+  const selo=!SYNC_ATIVO?`<div class="aviso">⚠️ Falta colar a <strong>chave pública (anon/publishable)</strong> do projeto app-financas no código — sem ela o login não liga. Nenhum segredo entra no app.</div>`
+    :syncErroRetorno?`<div class="aviso">⚠️ ${esc(syncErroRetorno)}</div>`
+    :syncEstado().migracaoPendente?`<div class="aviso">✅ Login feito. <strong>Nada foi enviado ainda.</strong> Confira e confirme a migração dos dados deste aparelho.</div>`:"";
+  let corpo="";
+  if(entradaSim==="fora"){
+    corpo=`<section class="conta-hero" aria-label="Entrar na sua conta">
+      <span class="conta-eyebrow">🌿 Finanças Claras</span>
+      <h2>Seu dinheiro organizado, em qualquer aparelho</h2>
+      <p class="conta-sub">Entre uma vez e leve seus perfis — <strong>pessoal, familiar e de clientes</strong> — do celular para o computador, sem perder o fio das contas.</p>
+      <svg class="conta-arte" viewBox="0 0 420 190" role="img" aria-label="Celular e computador sincronizando perfis financeiros">
+        <defs><linearGradient id="contaGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9f2e9"/></linearGradient></defs>
+        <circle cx="210" cy="88" r="34" fill="rgba(255,255,255,.16)"/>
+        <path d="M168 62a48 48 0 0 1 72 10" fill="none" stroke="#f0b43c" stroke-width="7" stroke-linecap="round"/>
+        <path d="M252 114a48 48 0 0 1-72-10" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+        <path d="M244 52l-2 22-20-8z" fill="#f0b43c"/><path d="M176 124l2-22 20 8z" fill="#ffffff"/>
+        <rect x="42" y="28" width="92" height="150" rx="18" fill="#0b2536"/>
+        <rect x="52" y="44" width="72" height="104" rx="10" fill="url(#contaGrad)"/>
+        <circle cx="88" cy="70" r="15" fill="#14b4a0"/><path d="M80 70l6 6 11-12" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="64" y="96" width="48" height="8" rx="4" fill="#7fb8ad"/><rect x="64" y="112" width="34" height="8" rx="4" fill="#a8cfc7"/>
+        <circle cx="88" cy="163" r="5" fill="#5aa0ff"/>
+        <rect x="286" y="48" width="104" height="76" rx="12" fill="#0b2536"/>
+        <rect x="296" y="58" width="84" height="52" rx="7" fill="url(#contaGrad)"/>
+        <path d="M304 98l16-18 14 10 18-24 20 16" fill="none" stroke="#0f766e" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M272 138h132l-12-14h-108z" fill="#0b2536"/>
+        <g font-family="system-ui,sans-serif" font-size="13" font-weight="700">
+          <rect x="24" y="8" width="82" height="26" rx="13" fill="#f0b43c"/><text x="65" y="26" text-anchor="middle" fill="#3a2a05">Pessoal</text>
+          <rect x="292" y="8" width="82" height="26" rx="13" fill="#ffffff"/><text x="333" y="26" text-anchor="middle" fill="#0d5f5c">Família</text>
+          <rect x="300" y="148" width="82" height="26" rx="13" fill="#5aa0ff"/><text x="341" y="166" text-anchor="middle" fill="#ffffff">Clientes</text>
+        </g>
+      </svg>
+      <div class="conta-beneficios">
+        <div class="conta-beneficio"><span class="ic" aria-hidden="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/><path d="M3 3l18 18"/></svg></span><div><strong>Funciona sem internet</strong><span>Lance onde estiver. Quando conectar, sincroniza sozinho.</span></div></div>
+        <div class="conta-beneficio"><span class="ic" aria-hidden="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/></svg></span><div><strong>Cada perfil no seu lugar</strong><span>Pessoal, família e clientes separados — sem misturar as contas.</span></div></div>
+        <div class="conta-beneficio"><span class="ic" aria-hidden="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span><div><strong>Você no controle</strong><span>Nada sobe para a conta sem a sua confirmação. Sair não apaga nada.</span></div></div>
+      </div>
+      <div class="conta-acoes">
+        <button class="btn google" onclick="entradaGoogle()"><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.6 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>Continuar com Google</button>
+        <button class="btn conta-sec" onclick="simEntrada('email')">Entrar com e-mail — código de acesso</button>
+        <button class="btn conta-ghost" onclick="ir('resumo')">Usar sem conta neste aparelho</button>
+      </div>
+      <p class="conta-priv">Sem senha para lembrar: a senha do Google nunca passa pelo app.<br>Sem conta, tudo fica só neste aparelho.</p>
+    </section>`;
+  }else if(entradaSim==="entrando"){
+    corpo=`<div class="card" style="text-align:center;padding:28px 18px">
+      <div style="font-size:2.2rem">⏳</div>
+      <h2 style="margin:8px 0 4px">Entrando…</h2>
+      <p class="muted">Você escolhe a conta no Google e volta para o app já logado. A senha do Google nunca passa pelo app.</p>
+      <button class="btn" onclick="simEntrada('dentro')">Simular volta do Google</button>
+      <button class="btn sec" onclick="simEntrada('fora')">Cancelar</button>
+    </div>`;
+  }else if(entradaSim==="email"){
+    corpo=`<div class="card" style="text-align:center;padding:28px 18px">
+      <div style="font-size:2.2rem">✉️</div>
+      <h2 style="margin:8px 0 4px">Entrar com e-mail</h2>
+      <p class="muted">Sem senha para lembrar: enviamos um <strong style="color:#fff">código de acesso</strong> para o seu e-mail e você digita aqui.</p>
+      <label style="text-align:left">Seu e-mail<input id="entrada-email" type="email" inputmode="email" autocomplete="email" placeholder="voce@exemplo.com"></label>
+      <button class="btn" onclick="entradaEnviarCodigo()">Enviar código</button>
+      <button class="btn sec" onclick="simEntrada('fora')">Voltar</button>
+    </div>`;
+  }else if(entradaSim==="codigo"){
+    corpo=`<div class="card" style="text-align:center;padding:28px 18px">
+      <div style="font-size:2.2rem">🔢</div>
+      <h2 style="margin:8px 0 4px">Digite o código</h2>
+      <p class="muted">Enviamos um código para o seu e-mail. Ele vale por poucos minutos — se não chegar, confira a caixa de spam.</p>
+      <label style="text-align:left">Código de acesso<input id="entrada-codigo" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" maxlength="8" style="text-align:center;font-size:1.4rem;letter-spacing:.3em"></label>
+      <button class="btn" onclick="entradaConfirmarCodigo()">Entrar</button>
+      <button class="btn sec" onclick="simEntrada('email')">Reenviar código / trocar e-mail</button>
+    </div>`;
+  }else if(entradaSim==="dentro"){
+    corpo=`<div class="card">
+      <strong>✅ Conta conectada${usuario&&usuario.email?" — "+esc(usuario.email):""}</strong>
+      <p class="muted" style="margin-top:8px">Seus perfis neste aparelho sobem para a sua conta e passam a sincronizar com seus outros aparelhos e com as pessoas convidadas.</p>
+      <p style="margin-top:10px">☁️ Sincronizado agora • fila vazia (${fila} pendente${fila===1?"":"s"})</p>
+      ${syncEstado().migracaoPendente?`<button class="btn" onclick="entradaConfirmarMigracao()">Confirmar migração e sincronizar</button>`:`<button class="btn sec" onclick="syncAgora().then(render)">Sincronizar agora</button>`}
+      <button class="btn sec" onclick="entradaSair()">Sair da conta</button>
+      <p class="muted" style="margin-top:10px;font-size:.85rem">Sair não apaga nada: os dados continuam neste aparelho e na sua conta.</p>
+    </div>`;
+  }else{
+    corpo=`<div class="card">
+      <strong>📴 Sem internet — tudo continua funcionando</strong>
+      <p class="muted" style="margin-top:8px">Você lança, edita e consulta normalmente. As alterações ficam numa fila neste aparelho e sobem sozinhas quando a conexão voltar — sem duplicar e sem perder nada.</p>
+      <p style="margin-top:10px">⏳ Aguardando conexão • alterações na fila sobem ao reconectar</p>
+      <button class="btn" onclick="simEntrada('dentro')">Simular reconectar</button>
+    </div>`;
+  }
+  return `${headerPerfil()}<h2>👤 Conta e sincronização</h2>${selo}${corpo}
+  <div class="card"><strong>Como funciona, sem complicação</strong>
+  <div class="conta-passos">
+    <div class="conta-passo"><span class="n">1</span><p><strong>Entre do seu jeito.</strong> Google ou código enviado ao seu e-mail — sem criar mais uma senha.</p></div>
+    <div class="conta-passo"><span class="n">2</span><p><strong>Confirme antes de enviar.</strong> Seus perfis só são copiados para a conta depois do seu “sim”.</p></div>
+    <div class="conta-passo"><span class="n">3</span><p><strong>Use em qualquer aparelho.</strong> Sem internet, continua offline; ao reconectar, sincroniza com seus outros aparelhos e com quem você convidar. Se o mesmo lançamento mudar em dois lugares, vale a alteração mais recente.</p></div>
+  </div></div>`;
+}
+
 function viewMais(){
   return `${headerPerfil()}<h2>Mais</h2>
   <button class="btn sec" onclick="ir('config')">⚙️ Configurações do perfil (módulos e painéis)</button>
@@ -1153,6 +1544,7 @@ function viewMais(){
   <button class="btn sec" onclick="document.getElementById('backup-file').click()">⬆️ Restaurar backup (JSON)</button>
   <input type="file" id="backup-file" accept=".json,application/json" style="display:none" onchange="restaurarBackupArquivo(this)">
   <p class="muted" style="margin-top:8px">⚠️ Restaurar <strong>substitui todos os dados atuais</strong> pelos do arquivo. Antes de restaurar, exporte um backup do estado atual se quiser poder voltar atrás.</p></div>
+  <button class="btn sec" onclick="ir('entrada')">👤 Conta e sincronização</button>
   <button class="btn sec" onclick="ir('privacidade')">🔒 Privacidade, LGPD e Termos de Uso</button>
   <a class="btn sec" style="display:block;text-align:center;text-decoration:none" href="beneficios.html">✨ Benefícios do Finanças Claras</a>
   <a class="btn sec" style="display:block;text-align:center;text-decoration:none" href="planos.html">💎 Ver planos</a>
@@ -1647,7 +2039,7 @@ function exportarRelatorioPDF(){
 }
 
 function render(manterFoco){
-  const views={resumo:viewResumo,perfis:viewPerfis,contas:viewContas,transacoes:viewTransacoes,cartoes:viewCartoes,categorias:viewCategorias,graficos:viewGraficos,relatorios:viewRelatorios,orcamentos:viewOrcamentos,metas:viewMetas,mais:viewMais,config:viewConfig,planos:viewPlanos,importar:viewImportar,'importar-cadastros':viewImportarCadastros,onboarding:viewOnboarding,privacidade:viewPrivacidade};
+  const views={resumo:viewResumo,perfis:viewPerfis,contas:viewContas,transacoes:viewTransacoes,cartoes:viewCartoes,categorias:viewCategorias,graficos:viewGraficos,relatorios:viewRelatorios,orcamentos:viewOrcamentos,metas:viewMetas,mais:viewMais,config:viewConfig,planos:viewPlanos,importar:viewImportar,'importar-cadastros':viewImportarCadastros,onboarding:viewOnboarding,privacidade:viewPrivacidade,entrada:viewEntrada};
   if(state.onboardingPendente&&view!=="privacidade")view="onboarding";
   $app.innerHTML=(views[view]||viewResumo)();
   const semNav=view==="onboarding";
@@ -1655,7 +2047,7 @@ function render(manterFoco){
   document.getElementById("fab").style.display=semNav?"none":"";
   let nav=[["resumo","Resumo"],["contas","Contas"],["transacoes","Transações"],["cartoes","Cartões"],["mais","Mais"]];
   nav=nav.filter(([k])=>k==="resumo"||k==="mais"||(k==="contas"&&contasVisiveis())||(k==="transacoes"&&(modOn("despesas")||modOn("receitas")||contasVisiveis()))||(k==="cartoes"&&modOn("cartoes")));
-  const navAtivo=["mais","categorias","graficos","relatorios","orcamentos","metas","config","planos","importar","importar-cadastros","privacidade","perfis"].includes(view)?"mais":view;
+  const navAtivo=["mais","categorias","graficos","relatorios","orcamentos","metas","config","planos","importar","importar-cadastros","privacidade","perfis","entrada"].includes(view)?"mais":view;
   document.getElementById("bottomnav").innerHTML=nav.map(([k,l])=>k==="mais"
     ?`<button class="${navAtivo===k?"ativo":""}" onclick="abrirGaveta()" aria-haspopup="true">☰ ${l}</button>`
     :`<button class="${navAtivo===k?"ativo":""}" onclick="ir('${k}')">${l}</button>`).join("");
@@ -1680,7 +2072,7 @@ function itensMenu(){
       ...(modOn("relatorios")?[["graficos","📊","Gráficos"],["relatorios","📑","Relatórios / extrato"]]:[])]],
     ["Conta e dados",[["planos","💎","Planos"],["config","⚙️","Configurações do perfil"],
       ["importar","⬆️","Importar extrato"],["importar-cadastros","📥","Importar cadastros"],
-      ["mais","💾","Backup e mais"],["privacidade","🔒","Privacidade e termos"]]]
+      ["mais","💾","Backup e mais"],["entrada","👤","Conta e sincronização"],["privacidade","🔒","Privacidade e termos"]]]
   ];
   return itens.filter(([,lista])=>lista.length);
 }
@@ -3887,6 +4279,7 @@ document.addEventListener("click",e=>{
   const m=document.getElementById("fab-menu");
   if(m&&!m.contains(e.target)&&e.target.id!=="fab")fecharFabMenu();
 });
+syncCapturarSessao();
 render();
 </script>
 <script>
