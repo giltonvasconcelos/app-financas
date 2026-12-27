@@ -1,171 +1,53 @@
-<!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Finanças Casa e Negócio — Demonstração</title>
-<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta name="description" content="Demonstração interativa do Finanças Casa e Negócio com dados fictícios: troque de perfil e simule um lançamento. Nada é gravado.">
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-:root{--navy:#0b1f4a;--blue:#175cd3;--teal:#067647;--amber:#b54708;--yellow:#fdb022;--red:#b42318;--bg:#fff8ec;--ink:#101828;--mut:#1d2939;--line:#98a2b3}
-body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
-.sim{background:var(--amber);color:#fff;text-align:center;padding:8px 12px;font-weight:800;font-size:.85rem}
-header{background:var(--navy);color:#fff;padding:14px 16px 12px;position:sticky;top:0;z-index:5}
-.logo{font-weight:900;font-size:1.25rem}.logo span{color:var(--yellow)}
-.logo small{display:block;font-size:.72rem;font-weight:700;color:#fff;letter-spacing:.04em;text-transform:uppercase}
-nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-nav a{color:#fff;text-decoration:none;font-weight:800;font-size:.92rem;padding:8px 13px;border:2px solid #fff;border-radius:999px}
-nav a.ativo{background:var(--yellow);color:var(--navy);border-color:var(--yellow)}
-main{max-width:760px;margin:0 auto;padding:24px 16px 48px}
-h1{font-size:1.9rem;line-height:1.15}
-.ficticio{background:var(--yellow);color:var(--navy);border:2px solid var(--navy);border-radius:14px;padding:12px 14px;font-weight:800;margin:14px 0}
-.perfis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0}
-.perfis button{font:inherit;font-weight:900;padding:13px 6px;border-radius:14px;border:2px solid var(--navy);background:#fff;color:var(--navy);cursor:pointer;font-size:.95rem}
-.perfis button.ativo{background:var(--blue);color:#fff;border-color:var(--blue)}
-.card{background:#fff;border:2px solid var(--line);border-radius:18px;padding:18px;margin-top:14px}
-.card h2{font-size:1.05rem;margin-bottom:8px}
-.saldo{font-size:2rem;font-weight:900}
-.sub{color:var(--mut);font-weight:700}
-.linha{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #d0d5dd;font-weight:600}
-.linha:last-child{border-bottom:0}
-.pos{color:var(--teal);font-weight:900}.neg{color:var(--red);font-weight:900}
-.bar{height:14px;background:#d0d5dd;border-radius:8px;overflow:hidden;margin:8px 0 4px}
-.bar i{display:block;height:100%;background:var(--teal);transition:width .3s}
-.bar.warn i{background:#dc6803}
-label{display:block;font-weight:800;margin:12px 0 5px}
-input,select{width:100%;font:inherit;padding:13px;border:2px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}
-.tipo{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.tipo button{font:inherit;font-weight:900;padding:12px;border-radius:12px;border:2px solid var(--navy);background:#fff;cursor:pointer}
-.tipo button.ativo-rec{background:var(--teal);color:#fff;border-color:var(--teal)}
-.tipo button.ativo-des{background:var(--red);color:#fff;border-color:var(--red)}
-.acoes{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
-.btn{font:inherit;font-weight:900;padding:14px 20px;border-radius:12px;border:0;cursor:pointer;background:var(--teal);color:#fff}
-.btn.desfazer{background:#fff;color:var(--navy);border:2px solid var(--navy)}
-.btn:disabled{opacity:.45;cursor:not-allowed}
-.aviso{margin-top:12px;font-weight:800;color:var(--teal);min-height:1.4em}
-footer{background:var(--navy);color:#fff;padding:28px 18px;text-align:center}footer b{color:var(--yellow)}
-</style></head><body>
-<header><div class="logo">Finanças <span>Claras</span><small>Nome provisório</small></div>
-<nav><a href="beneficios.html">Benefícios</a><a href="planos.html">Planos</a><a href="duvidas.html">Dúvidas</a><a class="ativo" href="demonstracao.html">Demonstração</a><a href="index.html">Abrir o app</a></nav></header>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demonstração — Finanças Casa e Negócio</title><meta name="description" content="Demonstração interativa com dados fictícios do Finanças Casa e Negócio. Troque de perfil e simule um lançamento; nada é gravado.">
+<meta property="og:type" content="website"><meta property="og:locale" content="pt_BR"><meta property="og:title" content="Finanças Casa e Negócio — sem misturar casa, família e negócio"><meta property="og:description" content="Perfis separados, saldo × previsto, fatura sem duplicar e sem conectar seu banco. Veja a demonstração fictícia."><meta property="og:image" content="icons/icon.svg"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icons/icon.svg"><link rel="stylesheet" href="divulgacao.css"></head><body>
+<header class="topo"><div class="topo-in"><a class="marca" href="divulgacao.html"><img src="icons/icon.svg" alt="Ícone do aplicativo"><span>Finanças Casa e Negócio<small>Demonstração com dados fictícios</small></span></a>
+<nav><a href="divulgacao.html">Apresentação</a><a href="funcoes.html">Funções</a><a class="ativo" href="demonstracao.html">Demonstração</a><a href="duvidas.html">Dúvidas</a><a href="acesso.html">Acesso</a><a href="index.html">Abrir o app</a></nav></div></header>
 <main>
-<h1>Demonstração interativa</h1>
-<div class="ficticio">⚠ DADOS FICTÍCIOS — nomes e valores inventados só para demonstrar. Nada aqui é gravado: ao fechar ou recarregar, volta ao início.</div>
-
-<p class="sub">1 · Troque de perfil:</p>
-<div class="perfis" role="tablist">
-<button id="btn-pessoal" onclick="trocar('pessoal')">👤 Pessoal</button>
-<button id="btn-familiar" onclick="trocar('familiar')">👨‍👩‍👧 Familiar</button>
-<button id="btn-cliente" onclick="trocar('cliente')">🏢 Cliente</button>
+<section class="secao"><span class="kicker">Experimente sem cadastrar</span><h1 style="font-size:clamp(2rem,4vw,3.4rem)">Veja a casa, a família e o negócio separados</h1>
+<p class="sub">Escolha um perfil fictício. Depois simule uma despesa e veja o saldo e o orçamento mudarem. <strong>Nada é gravado e nenhum dado real é usado.</strong></p>
+<div class="demo" id="demo">
+<div class="perfis" role="group" aria-label="Perfis fictícios">
+<button type="button" data-perfil="casa" class="ativo">🏠 Casa</button>
+<button type="button" data-perfil="familia">👨‍👩‍👧 Família</button>
+<button type="button" data-perfil="negocio">💼 Negócio / cliente</button>
 </div>
-
-<section class="card"><h2 id="resumo-titulo">Resumo</h2>
-<div class="saldo" id="saldo">—</div>
-<p class="sub" id="previsto">—</p>
-<div id="lancamentos" style="margin-top:10px"></div>
-</section>
-
-<section class="card"><h2>🎯 Orçamento por categoria</h2>
-<div class="linha"><span id="orc-nome">—</span><span id="orc-valor">—</span></div>
-<div class="bar" id="orc-bar"><i id="orc-fill" style="width:0%"></i></div>
-<p class="sub" id="orc-nota">—</p></section>
-
-<section class="card"><h2>🏁 Meta vinculada a conta</h2>
-<div class="linha"><span id="meta-nome">—</span><span id="meta-valor">—</span></div>
-<div class="bar warn"><i id="meta-fill" style="width:0%"></i></div>
-<p class="sub" id="meta-nota">—</p></section>
-
-<section class="card"><h2>💳 Cartão do mês</h2>
-<div class="linha"><span id="cartao-nome">—</span><span id="cartao-valor">—</span></div>
-<p class="sub" id="cartao-nota">—</p></section>
-
-<section class="card"><h2>2 · Simule um lançamento</h2>
-<p class="sub">Entra só nesta tela e recalcula o saldo na hora. Nada é gravado.</p>
-<label>Tipo</label>
-<div class="tipo">
-<button id="tipo-rec" onclick="setTipo('rec')">＋ Receita</button>
-<button id="tipo-des" onclick="setTipo('des')">－ Despesa</button>
-</div>
-<label for="desc">Descrição (fictícia)</label>
-<input id="desc" type="text" placeholder="Ex.: mercado, salário, serviço" maxlength="40">
-<label for="valor">Valor (R$)</label>
-<input id="valor" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Ex.: 150,00">
-<div class="acoes">
-<button class="btn" onclick="lancar()">Adicionar à tela</button>
-<button class="btn desfazer" id="desfazer" onclick="desfazer()" disabled>↩ Desfazer último</button>
-</div>
-<p class="aviso" id="aviso" aria-live="polite"></p>
-</section>
+<div class="demo-grade">
+<div class="painel"><span class="etiqueta" id="perfilEtiqueta">Perfil pessoal · exemplo</span><h3 id="perfilNome" style="margin-top:12px">Casa</h3>
+<small>Saldo do mês</small><div class="valorzao" id="saldo">R$ 2.600,00</div>
+<p>Previsto: <strong id="previsto">R$ 3.000,00</strong><br><span>Saldo é o realizado; previsto inclui pendências e fatura.</span></p>
+<h3>Orçamento: <span id="orcNome">Alimentação</span></h3><div class="barra"><i id="orcBarra" style="width:70%"></i></div><p id="orcTexto">R$ 420,00 de R$ 600,00</p>
+<h3>Meta: <span id="metaNome">Reserva de emergência</span></h3><div class="barra"><i id="metaBarra" style="width:40%"></i></div><p id="metaTexto">R$ 2.000,00 de R$ 5.000,00</p></div>
+<div><div class="painel"><h3>Últimos lançamentos fictícios</h3><ul class="lista" id="lista"></ul></div>
+<form class="painel" id="form" style="margin-top:18px"><h3>Simular uma despesa</h3>
+<label for="descricao">Descrição</label><input id="descricao" value="Mercado" maxlength="40" required>
+<label for="valor">Valor (R$)</label><input id="valor" inputmode="decimal" value="80,00" required>
+<button class="btn verde enviar" type="submit">Lançar na demonstração</button>
+<p id="retorno" aria-live="polite">A simulação acontece só nesta página.</p></form></div>
+</div></div></section>
+<section class="secao"><span class="kicker">O que você acabou de ver</span><h2>Três ideias em uma tela</h2><div class="grade">
+<article class="card"><h3>1. Perfil separado</h3><p>Casa, família e negócio não somam saldos nem misturam categorias.</p><a href="funcoes.html#perfis">Explicar perfis →</a></article>
+<article class="card"><h3>2. Saldo × previsto</h3><p>O realizado não se confunde com pendência, parcela ou fatura futura.</p><a href="funcoes.html#resumo">Explicar resumo →</a></article>
+<article class="card"><h3>3. Planejamento visível</h3><p>Orçamento e meta mostram progresso sem precisar abrir planilha.</p><a href="funcoes.html#orcamento">Explicar orçamento →</a></article>
+</div></section>
+<section class="cta-final"><div><h2>Gostou da ideia?</h2><p>O aplicativo está em teste e validação. Veja como funciona o acesso nesta etapa, sem promessa de cobrança.</p></div><a class="btn" href="acesso.html">Ver acesso em teste</a></section>
 </main>
-<footer><b>Finanças Casa e Negócio</b> · controle de contas da casa e do negócio<br>Simulação com dados fictícios — nada é gravado.</footer>
-
+<footer><div class="footer-in"><div><b>Finanças Casa e Negócio</b><br>Demonstração fictícia — nada é gravado.</div><div><a href="divulgacao.html">Apresentação</a> · <a href="funcoes.html">Funções</a> · <a href="duvidas.html">Dúvidas</a> · <a href="acesso.html">Acesso</a></div></div></footer>
 <script>
-// Dados 100% fictícios, só em memória (sem gravar nada, sem rede).
-var DADOS={
- pessoal:{rotulo:"👤 Pessoal (fictício)",saldo:1850,previsto:2100,
-  lanc:[["Salário (exemplo)",3200],["Aluguel (exemplo)",-1100],["Transporte (exemplo)",-250]],
-  orc:["Alimentação",420,600],meta:["Reserva de emergência",2000,5000,"Conta poupança (exemplo)","Guardar R$ 300/mês fecha em 10 meses"],
-  cartao:["Cartão (exemplo) · fatura do mês",640,"Detalhe ligado ao pagamento: sem duplicar no saldo."]},
- familiar:{rotulo:"👨‍👩‍👧 Familiar compartilhado (fictício)",saldo:2600,previsto:3000,
-  lanc:[["Contribuições da casa (exemplo)",4000],["Mercado (exemplo)",-980],["Energia e água (exemplo)",-420]],
-  orc:["Mercado",980,1400],meta:["Viagem em família",2400,6000,"Conta conjunta (exemplo)","Guardar R$ 400/mês fecha em 9 meses"],
-  cartao:["Cartão da casa (exemplo) · fatura do mês",890,"Cada compra mostra quem lançou. Antecipação de parcela registrada sem duplicar."]},
- cliente:{rotulo:"🏢 Cliente Exemplo (fictício)",saldo:4200,previsto:4600,
-  lanc:[["Vendas do mês (exemplo)",6500],["Fornecedor (exemplo)",-1800],["Impostos do mês (exemplo)",-500]],
-  orc:["Fornecedores",1800,2500],meta:["Equipamento novo",1500,3000,"Conta da empresa (exemplo)","Guardar R$ 250/mês fecha em 6 meses"],
-  cartao:["Cartão da empresa (exemplo) · fatura do mês",720,"Perfil isolado: nada se mistura com o pessoal ou o familiar."]}
+const dados={
+ casa:{etiqueta:"Perfil pessoal · exemplo",nome:"Casa",saldo:2600,previsto:3000,orc:["Alimentação",420,600],meta:["Reserva de emergência",2000,5000],itens:[["Salário",4200],["Mercado",-380],["Energia",-164.9]]},
+ familia:{etiqueta:"Perfil compartilhado · exemplo",nome:"Família",saldo:3840,previsto:4210,orc:["Mercado",980,1400],meta:["Viagem em família",2400,6000],itens:[["Entradas do casal",7600],["Mercado",-920],["Escola",-650]]},
+ negocio:{etiqueta:"Perfil empresarial · exemplo",nome:"Negócio / cliente",saldo:5120,previsto:4680,orc:["Fornecedores",1800,2500],meta:["Equipamento novo",1500,3000],itens:[["Serviços recebidos",6800],["Fornecedor",-1450],["Impostos e taxas",-430]]}
 };
-var atual="familiar", tipo="des", pilha=[];
-function brl(v){return v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});}
-function pct(a,b){return Math.min(100,Math.round(a/b*100));}
-function render(){
- var d=DADOS[atual];
- ["pessoal","familiar","cliente"].forEach(function(k){
-   document.getElementById("btn-"+k).className=(k===atual?"ativo":"");});
- document.getElementById("resumo-titulo").textContent="Resumo · "+d.rotulo;
- document.getElementById("saldo").textContent=brl(d.saldo);
- document.getElementById("previsto").textContent="Previsto (com pendências): "+brl(d.previsto);
- document.getElementById("lancamentos").innerHTML=d.lanc.map(function(l){
-   return '<div class="linha"><span>'+l[0]+'</span><span class="'+(l[1]>=0?"pos":"neg")+'">'+
-     (l[1]>=0?"+ ":"− ")+brl(Math.abs(l[1]))+"</span></div>";}).join("");
- document.getElementById("orc-nome").textContent=d.orc[0];
- document.getElementById("orc-valor").textContent=brl(d.orc[1])+" de "+brl(d.orc[2])+" ("+pct(d.orc[1],d.orc[2])+"%)";
- document.getElementById("orc-fill").style.width=pct(d.orc[1],d.orc[2])+"%";
- document.getElementById("orc-bar").className="bar"+(pct(d.orc[1],d.orc[2])>=80?" warn":"");
- document.getElementById("orc-nota").textContent="Restam "+brl(d.orc[2]-d.orc[1])+" neste mês (fictício).";
- document.getElementById("meta-nome").textContent=d.meta[0]+" · "+d.meta[3];
- document.getElementById("meta-valor").textContent=brl(d.meta[1])+" de "+brl(d.meta[2])+" ("+pct(d.meta[1],d.meta[2])+"%)";
- document.getElementById("meta-fill").style.width=pct(d.meta[1],d.meta[2])+"%";
- document.getElementById("meta-nota").textContent=d.meta[4]+" (fictício).";
- document.getElementById("cartao-nome").textContent=d.cartao[0];
- document.getElementById("cartao-valor").textContent=brl(d.cartao[1]);
- document.getElementById("cartao-nota").textContent=d.cartao[2];
- document.getElementById("desfazer").disabled=pilha.length===0;
-}
-function trocar(k){atual=k;document.getElementById("aviso").textContent="Perfil trocado: "+DADOS[k].rotulo;render();}
-function setTipo(t){tipo=t;
- document.getElementById("tipo-rec").className=t==="rec"?"ativo-rec":"";
- document.getElementById("tipo-des").className=t==="des"?"ativo-des":"";}
-function lancar(){
- var desc=document.getElementById("desc").value.trim()||"Lançamento simulado";
- var v=parseFloat(String(document.getElementById("valor").value).replace(",","."));
- var aviso=document.getElementById("aviso");
- if(!v||v<=0){aviso.style.color="var(--red)";aviso.textContent="Informe um valor maior que zero para simular.";return;}
- var sinal=tipo==="rec"?v:-v, d=DADOS[atual];
- d.lanc.unshift([desc+" (simulado)",sinal]); d.saldo+=sinal; d.previsto+=sinal;
- pilha.push({perfil:atual,valor:sinal});
- aviso.style.color="var(--teal)";
- aviso.textContent="Adicionado só nesta tela. Novo saldo: "+brl(d.saldo)+". Nada foi gravado.";
- document.getElementById("desc").value="";document.getElementById("valor").value="";
- render();
-}
-function desfazer(){
- var u=pilha.pop(); if(!u)return;
- var d=DADOS[u.perfil]; d.lanc.shift(); d.saldo-=u.valor; d.previsto-=u.valor;
- atual=u.perfil;
- var aviso=document.getElementById("aviso");aviso.style.color="var(--teal)";
- aviso.textContent="Lançamento simulado desfeito. Saldo: "+brl(d.saldo)+".";
- render();
-}
-setTipo("des");render();
-</script>
-</body></html>
+let atual="casa";const moeda=v=>v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+function render(){const d=dados[atual];document.querySelectorAll("[data-perfil]").forEach(b=>b.classList.toggle("ativo",b.dataset.perfil===atual));
+perfilEtiqueta.textContent=d.etiqueta;perfilNome.textContent=d.nome;saldo.textContent=moeda(d.saldo);previsto.textContent=moeda(d.previsto);
+orcNome.textContent=d.orc[0];orcBarra.style.width=Math.min(100,d.orc[1]/d.orc[2]*100)+"%";orcTexto.textContent=moeda(d.orc[1])+" de "+moeda(d.orc[2]);
+metaNome.textContent=d.meta[0];metaBarra.style.width=Math.min(100,d.meta[1]/d.meta[2]*100)+"%";metaTexto.textContent=moeda(d.meta[1])+" de "+moeda(d.meta[2]);
+lista.innerHTML=d.itens.map(([n,v])=>"<li><span>"+n+"</span><b>"+moeda(v)+"</b></li>").join("");}
+document.querySelectorAll("[data-perfil]").forEach(b=>b.onclick=()=>{atual=b.dataset.perfil;retorno.textContent="Perfil fictício trocado. Nada foi gravado.";render()});
+form.onsubmit=e=>{e.preventDefault();const v=parseFloat(valor.value.replace(/\./g,"").replace(",","."));if(!isFinite(v)||v<=0){retorno.textContent="Informe um valor maior que zero.";return}
+const d=dados[atual];d.saldo-=v;d.previsto-=v;d.orc[1]+=v;d.itens.unshift([descricao.value.trim()||"Despesa",-v]);render();retorno.textContent="✅ Despesa fictícia lançada: saldo e orçamento atualizados só nesta demonstração."};
+render();
+</script><a class="cta-fixo" href="demonstracao.html">▶ Testar demonstração · 1 minuto</a></body></html>
