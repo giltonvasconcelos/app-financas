@@ -2171,7 +2171,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v23-20261227";
+const APP_VERSAO="financas-v24-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -2410,6 +2410,7 @@ function syncEntrarGoogle(){
   const token=syncEstado().convitePendente&&syncEstado().convitePendente.token;
   const volta=location.origin+location.pathname+"?retorno=google"+
     (token?"&convite="+encodeURIComponent(token):"");
+  window.__financasSaindo=true; // ida ao Google não é sair do app: sem alerta
   location.href=SYNC_CONFIG.url+"/auth/v1/authorize?provider=google&redirect_to="+
     encodeURIComponent(volta);
 }
@@ -6459,12 +6460,105 @@ document.addEventListener("click",e=>{
   const m=document.getElementById("fab-menu");
   if(m&&!m.contains(e.target)&&e.target.id!=="fab")fecharFabMenu();
 });
+/* ---------- Alerta para sair do aplicativo (Gilton, 27/12/2026) ----------
+   A v23 só confirmava em "Sair da conta"; o botão voltar do Android
+   fechava o app direto, sem alerta. Agora voltar fecha primeiro o que
+   estiver aberto (menu, gaveta, janela) e, na tela, pergunta antes de
+   sair — sincronizando antes, como pedido. Limite honesto: deslizar o
+   app para fora dos recentes o Android não deixa interceptar; nesse
+   caso vale a retomada de onde parou + sincronização ao voltar. */
+let sairDoAppConfirmado=false, sairDoAppEtapa=0;
+function armarAlertaSair(){
+  try{
+    if(!(history.state&&history.state.financasSair))
+      history.pushState({financasSair:true},"",location.href);
+  }catch(e){}
+}
+function mostrarAlertaSair(){
+  sairDoAppEtapa=0;
+  const fila=syncEstado().fila.length;
+  abrirModal(`<h2>🚪 Deseja sair do aplicativo?</h2>
+  <p class="muted">Antes de sair, o app <strong>sincroniza automaticamente</strong>. Seus dados continuam neste aparelho e você reabre onde parou.</p>
+  ${fila?`<div class="aviso">⏳ <strong>${fila} item(ns) ainda não subiram.</strong> A sincronização tenta enviar agora, antes de sair.</div>`
+        :`<p style="margin-top:10px">☁️ Sincronizado • fila vazia</p>`}
+  <button class="btn" id="sair-app-confirmar" onclick="confirmarSairApp()">Sincronizar e sair</button>
+  <button class="btn sec" id="sair-app-cancelar" onclick="cancelarSairApp()">Continuar no app</button>`);
+  const b=document.getElementById("sair-app-cancelar");if(b)b.focus();
+}
+function cancelarSairApp(){sairDoAppEtapa=0;fecharModal();}
+async function confirmarSairApp(){
+  const btn=document.getElementById("sair-app-confirmar");
+  const btnCancelar=document.getElementById("sair-app-cancelar");
+  if(sairDoAppEtapa===0){
+    sairDoAppEtapa=1;
+    if(btn){btn.disabled=true;btn.textContent="⏳ Sincronizando…";}
+    if(btnCancelar)btnCancelar.disabled=true;
+    uiSalvar();
+    try{
+      if(SYNC_ATIVO&&syncPodeSincronizar())
+        await Promise.race([syncAgora(),new Promise(r=>setTimeout(r,8000))]);
+    }catch(e){}
+    const fila=syncEstado().fila.length;
+    if(fila){
+      // Não subiu tudo (sem internet/erro): avisa e pede a segunda confirmação.
+      abrirModal(`<h2>⚠️ Ainda há ${fila} item(ns) neste aparelho</h2>
+      <p class="muted">Eles <strong>não se perdem</strong>: ficam guardados aqui e sobem sozinhos ao abrir o app com internet. Sair mesmo assim?</p>
+      <button class="btn" onclick="confirmarSairApp()">Sair mesmo assim</button>
+      <button class="btn sec" onclick="cancelarSairApp()">Continuar no app</button>`);
+      return;
+    }
+  }
+  sairDoAppConfirmado=true;window.__financasSaindo=true;
+  uiSalvar();fecharModal();
+  // Desfaz a trava do voltar e sai: no PWA instalado, voltar na raiz
+  // fecha/minimiza o app; na aba do navegador, volta à página anterior.
+  history.back();
+  setTimeout(()=>{try{history.back();}catch(e){}},150);
+  setTimeout(()=>{
+    if(document.visibilityState!=="visible")return;
+    try{window.close();}catch(e){}
+  },500);
+  setTimeout(()=>{
+    // Se continua aqui (navegador não deixou fechar), rearma o alerta.
+    if(document.visibilityState!=="visible")return;
+    sairDoAppConfirmado=false;window.__financasSaindo=false;sairDoAppEtapa=0;
+    armarAlertaSair();
+    mostrarToast("Você pode fechar o aplicativo — ao reabrir, continua onde parou.");
+  },1600);
+}
+window.addEventListener("popstate",()=>{
+  if(sairDoAppConfirmado)return;
+  armarAlertaSair(); // fica no app até a pessoa decidir
+  if(document.getElementById("tx-menu"))return fecharMenuTx();
+  if(document.getElementById("fab-menu"))return fecharFabMenu();
+  const gaveta=document.getElementById("gaveta-root");
+  if(gaveta&&gaveta.innerHTML)return fecharGaveta();
+  if(document.getElementById("modal-root").innerHTML)return fecharModal();
+  mostrarAlertaSair();
+});
+window.addEventListener("beforeunload",e=>{
+  // Fechar a aba/recarregar no navegador também pede confirmação.
+  // Isentos: ida ao Google, atualização do app e links internos (abaixo).
+  if(sairDoAppConfirmado||window.__financasSaindo)return;
+  uiSalvar();
+  e.preventDefault();e.returnValue="";
+});
+document.addEventListener("click",e=>{
+  const a=e.target.closest&&e.target.closest("a[href]");
+  if(!a)return;
+  const href=a.getAttribute("href")||"";
+  // Páginas do próprio site e links externos não são "sair do app".
+  if(/^(beneficios|demonstracao|duvidas|planos)\.html/.test(href)||a.target==="_blank"
+     ||/^(mailto:|tel:|https?:\/\/wa\.me)/.test(href))
+    window.__financasSaindo=true;
+});
 syncCapturarSessao();
 conviteCapturarLink();
 syncPrepararAbertura();
 uiRestaurar(); // reabre onde parou: tela, mês, filtros e rolagem do aparelho
 if(syncEstado().convitePendente){view="entrada";uiScrollRestaurar=0;}
 render();
+armarAlertaSair(); // botão voltar pergunta antes de sair do aplicativo
 if(uiScrollRestaurar){
   const y=uiScrollRestaurar;uiScrollRestaurar=0;
   requestAnimationFrame(()=>window.scrollTo(0,y));
@@ -6483,7 +6577,7 @@ if(SYNC_ATIVO&&syncPodeSincronizar())syncAgora();
   if(location.protocol!=="https:"&&location.hostname!=="localhost"&&location.hostname!=="127.0.0.1")return;
   var recarregou=false;
   navigator.serviceWorker.addEventListener("controllerchange",function(){
-    if(recarregou)return;recarregou=true;location.reload();
+    if(recarregou)return;recarregou=true;window.__financasSaindo=true;location.reload();
   });
   window.addEventListener("load",function(){
     navigator.serviceWorker.register("sw.js").then(function(reg){
