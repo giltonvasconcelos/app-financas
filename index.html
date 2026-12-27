@@ -636,7 +636,9 @@ function normalizar(s){
     if(!["receita","despesa","transferencia","pagamento_fatura"].includes(t.tipo))t.tipo="despesa";
   });
   delete s.cargaDezembro; // versão pública: dados importados ficam como estão
-  if(!s.perfis.find(p=>p.id===s.activeProfileId))s.activeProfileId=s.perfis[0]?s.perfis[0].id:null;
+  const ativoOk=s.perfis.find(p=>p.id===s.activeProfileId&&!p.arquivadoPerfil&&!p.arquivadoDuplicado);
+  if(!ativoOk){const outro=s.perfis.find(p=>!p.arquivadoPerfil&&!p.arquivadoDuplicado)||s.perfis[0];
+    s.activeProfileId=outro?outro.id:null;}
   return s;
 }
 function carregar(){
@@ -644,7 +646,7 @@ function carregar(){
   const s=seed();localStorage.setItem(KEY,JSON.stringify(s));return s;
 }
 function salvar(){if(SYNC_ATIVO)syncObservar();localStorage.setItem(KEY,JSON.stringify(state));}
-const perfilAtivo=()=>state.perfis.find(p=>p.id===state.activeProfileId)||state.perfis[0];
+const perfilAtivo=()=>state.perfis.find(p=>p.id===state.activeProfileId&&!p.arquivadoPerfil&&!p.arquivadoDuplicado)||state.perfis.find(p=>!p.arquivadoPerfil&&!p.arquivadoDuplicado)||state.perfis[0];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function fmt(v){if(state.privado)return "R$ ••••";return v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});}
 const doPerfil=(arr,pid)=>arr.filter(x=>x.perfilId===(pid||state.activeProfileId));
@@ -1136,12 +1138,15 @@ function arquivarCopiaDuplicada(copiaId,manterId){
     "Ela sai da lista principal, nada é apagado e dá para restaurar. "+
     "O perfil ativo passa a ser o compartilhado."))return;
   copia.arquivadoDuplicado=true;copia.arquivadoDuplicadoEm=new Date().toISOString();
+  copia.arquivadoPerfil=true;copia.arquivadoPerfilEm=copia.arquivadoDuplicadoEm;
   state.activeProfileId=manter.id;salvar();renderResolverDuplicado();render();
   mostrarToast("Cópia arquivada. Perfil compartilhado ativo.");
 }
 function restaurarCopiaDuplicada(copiaId){
   const copia=syncPerfilPorId(copiaId);if(!copia)return;
   delete copia.arquivadoDuplicado;delete copia.arquivadoDuplicadoEm;
+  delete copia.arquivadoPerfil;delete copia.arquivadoPerfilEm;
+  delete copia.excluirPerfilEm;delete copia.exclusaoPerfilAgendadaEm;
   salvar();renderResolverDuplicado();render();mostrarToast("Cópia restaurada na lista.");
 }
 function excluirCopiaDuplicada(copiaId,manterId){
@@ -1166,9 +1171,172 @@ function excluirCopiaDuplicada(copiaId,manterId){
   renderResolverDuplicado();render();
   mostrarToast("Cópia excluída. Compartilhado mantido.");
 }
+
+/* ---------- Arquivar/desativar perfil + exclusão em 30 dias (v31) ----------
+   Pedido de Gilton (27/12/2026 15h54): arquivar ou desativar
+   temporariamente, com exclusão após 30 dias, cancelar/restaurar e
+   avisos. Segurança: só o DONO arquiva/agenda exclusão do perfil —
+   editor/leitor de perfil compartilhado não desativa nem apaga para
+   todos (o caminho dele é sair do perfil). Os campos viajam no
+   `extra` da sincronização (sem SQL novo); a exclusão vencida só é
+   executada após sincronizar (para respeitar um cancelar/restaurar
+   feito em outro aparelho) ou em uso local sem login. */
+function perfilArquivado(p){return !!(p&&(p.arquivadoPerfil||p.arquivadoDuplicado));}
+function perfilExclusaoDias(p){
+  if(!p||!p.excluirPerfilEm)return null;
+  return Math.ceil((new Date(p.excluirPerfilEm).getTime()-Date.now())/86400000);
+}
+function perfilExclusaoTexto(p){
+  const d=perfilExclusaoDias(p);if(d===null)return "";
+  const data=fmtDataBR(String(p.excluirPerfilEm).slice(0,10));
+  if(d<0)return "exclusão vencida em "+data+" — sincronize para concluir ou cancele";
+  if(d===0)return "será excluído hoje ("+data+") ao sincronizar";
+  return "será excluído em "+d+" dia(s), em "+data;
+}
+function perfisAtivosReais(){return (state.perfis||[]).filter(p=>!p.exemplo&&!perfilArquivado(p));}
+function membrosReaisOutros(p){
+  const u=usuarioAtualSync();
+  return (p.membros||[]).filter(m=>m.userId&&(!u||m.userId!==u.id));
+}
+function formArquivarPerfil(perfilId){
+  const p=syncPerfilPorId(perfilId);if(!p)return;
+  const papel=papelNoPerfil(p);
+  if(p.exemplo)return alert("Perfil de exemplo não precisa arquivar — use Apagar exemplos.");
+  if(papel!=="dono"){
+    abrirModal(`<h2>📦 Arquivar perfil</h2>
+    <p>Você é <strong>${papel==="editor"?"editor(a)":papel==="leitor"?"leitor(a)":"sem acesso conferido"}</strong> no perfil <strong>${esc(p.nome)}</strong>, que é de outra pessoa.</p>
+    <p class="muted">Por segurança, só o dono pode arquivar, desativar ou agendar a exclusão — isso valeria para todo mundo. Se você não quer mais ver este perfil, saia dele: ele some do seu aparelho e nada é apagado para as outras pessoas.</p>
+    ${papel==="editor"||papel==="leitor"?`<button class="btn danger" onclick="sairPerfilCompartilhado('${p.id}')">Sair deste perfil</button>`:""}
+    <button class="btn sec" onclick="fecharModal()">Continuar no perfil</button>`);
+    return;
+  }
+  const outros=membrosReaisOutros(p);
+  const pendentes=(p.convitesPendentes||[]).length;
+  const r=resumoPerfilDuplicado(p);
+  const unico=perfisAtivosReais().length<2;
+  abrirModal(`<h2>📦 Arquivar / desativar perfil</h2>
+  <p><strong>${esc(p.nome)}</strong> <span class="muted">código ${codigoPerfil(p)} • ${esc(p.tipo)}</span></p>
+  <p class="muted">${r.transacoes} lançamento(s) • saldo ${fmt(r.saldo)} • ${r.contas} conta(s) • ${r.cartoes} cartão(ões)</p>
+  ${outros.length?`<div class="aviso">⚠️ Este perfil é compartilhado com ${outros.length} pessoa(s) (${esc(outros.map(m=>m.nome||m.email||"pessoa").join(", "))}). Arquivar/desativar vale para todo mundo ao sincronizar; excluir em 30 dias remove o acesso de todos.</div>`:""}
+  ${pendentes?`<div class="aviso">⚠️ Há ${pendentes} convite(s) pendente(s) neste perfil. Cancele os convites em Pessoas e convites se ninguém mais deve entrar.</div>`:""}
+  ${unico?`<div class="aviso">⚠️ Este é o único perfil ativo. Crie ou restaure outro perfil antes de arquivar — o app precisa de um perfil ativo.</div>`:""}
+  <h3 style="margin-top:14px">O que você quer fazer?</h3>
+  <button class="btn" ${unico?"disabled style=\"opacity:.45\"":""} onclick="arquivarPerfil('${p.id}',false)">📦 Arquivar sem prazo</button>
+  <p class="muted">Sai da lista principal e fica desativado, sem apagar nada. Dá para restaurar quando quiser. Continua contando na cota do plano enquanto existir.</p>
+  <button class="btn danger" ${unico?"disabled style=\"opacity:.45\"":""} onclick="arquivarPerfil('${p.id}',true)">🗑️ Desativar e excluir em 30 dias</button>
+  <p class="muted">Arquiva agora e agenda a exclusão definitiva para daqui a 30 dias, com avisos na tela Meus perfis. Até lá dá para <strong>cancelar a exclusão</strong> ou <strong>restaurar o perfil</strong>. Recomendado baixar um backup antes.</p>
+  <button class="btn sec" onclick="exportarBackup()">⬇️ Baixar backup completo (JSON)</button>
+  <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
+}
+function arquivarPerfil(perfilId,excluirEm30){
+  const p=syncPerfilPorId(perfilId);if(!p)return;
+  if(papelNoPerfil(p)!=="dono")return alert("Só o dono pode arquivar este perfil.");
+  if(perfisAtivosReais().length<2)return alert("Crie ou restaure outro perfil antes de arquivar o único perfil ativo.");
+  const outros=membrosReaisOutros(p);
+  const quando=new Date(Date.now()+30*86400000);
+  const msg=excluirEm30
+    ?"Desativar “"+p.nome+"” agora e EXCLUIR definitivamente em 30 dias ("+
+      quando.toLocaleDateString("pt-BR")+")?\n\n"+
+      "Até lá dá para cancelar a exclusão ou restaurar em Meus perfis → Perfis arquivados. "+
+      "Depois da exclusão, só volta restaurando um backup."+
+      (outros.length?"\n\n⚠️ "+outros.length+" pessoa(s) compartilhada(s) perderão o acesso.":"")
+    :"Arquivar “"+p.nome+"” sem prazo?\n\nEle sai da lista principal, nada é apagado e dá para restaurar em Meus perfis → Perfis arquivados."+
+      (outros.length?"\n\n⚠️ Vale para as "+outros.length+" pessoa(s) compartilhada(s) ao sincronizar.":"");
+  if(!confirm(msg))return;
+  const agora=new Date().toISOString();
+  p.arquivadoPerfil=true;p.arquivadoPerfilEm=agora;
+  if(excluirEm30){p.exclusaoPerfilAgendadaEm=agora;p.excluirPerfilEm=quando.toISOString();}
+  else{delete p.excluirPerfilEm;delete p.exclusaoPerfilAgendadaEm;}
+  if(state.activeProfileId===p.id){
+    const outro=perfisAtivosReais().find(x=>x.id!==p.id);
+    state.activeProfileId=outro?outro.id:null;
+  }
+  salvar();fecharModal();view="perfis";render();
+  mostrarToast(excluirEm30?"Perfil desativado. Exclusão agendada para "+quando.toLocaleDateString("pt-BR")+"."
+    :"Perfil arquivado. Nada foi apagado.");
+}
+function cancelarExclusaoPerfil(perfilId){
+  const p=syncPerfilPorId(perfilId);if(!p)return;
+  if(papelNoPerfil(p)!=="dono")return alert("Só o dono pode cancelar a exclusão deste perfil.");
+  if(!confirm("Cancelar a exclusão agendada de “"+p.nome+"”?\n\nO perfil continua arquivado/desativado, sem prazo para excluir. Para voltar a usar, toque em Restaurar perfil."))return;
+  delete p.excluirPerfilEm;delete p.exclusaoPerfilAgendadaEm;
+  salvar();render();mostrarToast("Exclusão cancelada. Perfil segue arquivado.");
+}
+function restaurarPerfilArquivado(perfilId){
+  const p=syncPerfilPorId(perfilId);if(!p)return;
+  if(papelNoPerfil(p)!=="dono"&&papelNoPerfil(p)!=="editor"&&papelNoPerfil(p)!=="leitor")
+    return alert("Sem acesso conferido a este perfil — sincronize antes de restaurar.");
+  if(papelNoPerfil(p)!=="dono")
+    return alert("Só o dono pode restaurar um perfil arquivado para todo mundo.");
+  const tinhaExclusao=!!p.excluirPerfilEm;
+  if(!confirm("Restaurar o perfil “"+p.nome+"”"+(tinhaExclusao?" e cancelar a exclusão agendada":"")+"?\n\nEle volta para a lista principal e pode ser usado normalmente."))return;
+  delete p.arquivadoPerfil;delete p.arquivadoPerfilEm;
+  delete p.arquivadoDuplicado;delete p.arquivadoDuplicadoEm;
+  delete p.excluirPerfilEm;delete p.exclusaoPerfilAgendadaEm;
+  salvar();render();mostrarToast("Perfil restaurado.");
+}
+function excluirPerfilDefinitivo(p){
+  // Só chamado com prazo vencido e segurança conferida (dono + sync/local).
+  ["transacoes","orcamentos","metas","categorias","cartoes","contas"].forEach(c=>{
+    state[c]=(state[c]||[]).filter(e=>e.perfilId!==p.id);});
+  state.perfis=state.perfis.filter(x=>x.id!==p.id);
+  if(state.activeProfileId===p.id){
+    const outro=perfisAtivosReais()[0]||state.perfis[0];
+    state.activeProfileId=outro?outro.id:null;
+  }
+}
+function processarExclusoesPerfilPendentes(opcoes){
+  const aposSync=!!(opcoes&&opcoes.aposSync);
+  const u=usuarioAtualSync();
+  // Logado: só depois de sincronizar, para um cancelar/restaurar de
+  // outro aparelho chegar antes. Sem login (uso local): pode no boot.
+  if(u&&!aposSync)return [];
+  const vencidos=(state.perfis||[]).filter(p=>perfilArquivado(p)&&p.excluirPerfilEm&&
+    new Date(p.excluirPerfilEm).getTime()<=Date.now()&&papelNoPerfil(p)==="dono"&&!p.exemplo);
+  if(!vencidos.length)return [];
+  // Nunca deixar o app sem perfil: se todos venceram, mantém o último
+  // e avisa — excluir o único restante exige decisão nova da pessoa.
+  const restantes=(state.perfis||[]).filter(p=>!vencidos.includes(p));
+  const excluir=restantes.length?vencidos:vencidos.slice(0,-1);
+  if(!excluir.length)return [];
+  const nomes=excluir.map(p=>p.nome);
+  excluir.forEach(excluirPerfilDefinitivo);
+  salvar();
+  mostrarToast("🗑️ Perfil(is) excluído(s) após 30 dias: "+nomes.join(", ")+".");
+  return nomes;
+}
+function avisosExclusaoPerfilHTML(){
+  const lista=(state.perfis||[]).filter(p=>p.excluirPerfilEm&&perfilArquivado(p));
+  if(!lista.length)return "";
+  return lista.map(p=>{
+    const d=perfilExclusaoDias(p);
+    const urgente=d!==null&&d<=7;
+    return `<div class="aviso" style="margin:8px 0">🗑️ <strong>${esc(p.nome)}</strong> ${esc(perfilExclusaoTexto(p))}.${urgente?" <strong>Últimos dias para cancelar.</strong>":""}<br>
+    <span class="muted">Para manter: cancele a exclusão ou restaure o perfil abaixo.</span></div>`;
+  }).join("");
+}
+function perfisArquivadosHTML(){
+  const lista=(state.perfis||[]).filter(perfilArquivado);
+  if(!lista.length)return "";
+  return `<h2>📦 Perfis arquivados / desativados</h2>`+lista.map(p=>{
+    const papel=papelNoPerfil(p),r=resumoPerfilDuplicado(p);
+    return `<div class="card"><strong>${esc(p.nome)}</strong>
+    <span class="papel-selo">📦 Arquivado</span>
+    ${p.excluirPerfilEm?`<span class="papel-selo">🗑️ ${esc(perfilExclusaoTexto(p))}</span>`:""}
+    <p class="muted" style="margin:6px 0">Código ${codigoPerfil(p)} • ${esc(p.tipo)} • ${r.transacoes} lançamento(s) • saldo ${fmt(r.saldo)}<br>
+    ${p.excluirPerfilEm?"Exclusão agendada — cancele ou restaure antes do prazo.":"Sem prazo de exclusão — nada apagado."}</p>
+    <div class="convite-acoes">
+      ${papel==="dono"?`<button class="btn sec" onclick="restaurarPerfilArquivado('${p.id}')">↩ Restaurar perfil</button>
+      ${p.excluirPerfilEm?`<button class="btn sec" onclick="cancelarExclusaoPerfil('${p.id}')">✋ Cancelar exclusão</button>`
+        :`<button class="btn danger" onclick="formArquivarPerfil('${p.id}')">🗑️ Excluir em 30 dias</button>`}
+      ${p.arquivadoDuplicado?`<button class="btn sec" onclick="formResolverDuplicado('${p.id}')">🧭 Resolver duplicado</button>`:""}`
+      :`<span class="muted">Arquivado pelo dono. Só o dono pode restaurar ou cancelar a exclusão.</span>`}
+    </div></div>`;
+  }).join("");
+}
 function viewPerfis(){
   perfisAtualizarMembros();
-  const cards=state.perfis.filter(p=>!p.arquivadoDuplicado).map(p=>{
+  const cards=state.perfis.filter(p=>!perfilArquivado(p)).map(p=>{
     const papel=papelNoPerfil(p);
     const rotulo="Você: "+(papel==="dono"?"👑 Dono":papel==="editor"?"✏️ Editor":papel==="sem-acesso"?"🚫 Sem acesso":"👁️ Somente leitura");
     return `<div class="card" style="padding:6px 14px">
@@ -1181,12 +1349,14 @@ function viewPerfis(){
     <div class="convite-acoes" style="padding:0 0 10px">
       <button class="btn sec" onclick="formPessoasPerfil('${p.id}')">👥 Pessoas e convites</button>
       ${papel==="dono"&&!p.exemplo?`<button class="btn sec" onclick="formConvite('${p.id}')">✉️ Convidar por e-mail</button>`:""}
+      ${!p.exemplo?`<button class="btn sec" onclick="formArquivarPerfil('${p.id}')">📦 Arquivar / desativar</button>`:""}
     </div></div>`;}).join("");
   const u=usuarioAtualSync();
   return `<h1>Meus perfis</h1><p class="muted" style="margin-top:6px">Toque para entrar • cada perfil é separado${u?`<br>Conta conectada: <strong>${esc(u.email||"")}</strong>`:""}</p>
   ${conviteBannerHTML()}
   ${cards}
-  ${state.perfis.some(p=>p.arquivadoDuplicado)?`<h2>📦 Cópias arquivadas</h2>${state.perfis.filter(p=>p.arquivadoDuplicado).map(p=>`<div class="card"><strong>${esc(p.nome)}</strong> <span class="muted">código ${codigoPerfil(p)} • arquivada, nada apagado</span><div class="convite-acoes" style="margin-top:10px"><button class="btn sec" onclick="formResolverDuplicado('${p.id}')">🧭 Resolver / restaurar</button></div></div>`).join("")}`:""}
+  ${avisosExclusaoPerfilHTML()}
+  ${perfisArquivadosHTML()}
   <button class="btn" onclick="formPerfil()">+ Novo perfil</button>
   <button class="btn sec" onclick="formConvite()">✉️ Convidar pessoa por e-mail</button>
   <p class="muted" style="margin-top:12px">O convite vale por 7 dias e só funciona para o e-mail convidado. Editor lança e edita; leitor só consulta.</p>`;
@@ -1691,6 +1861,11 @@ function ehDonoPerfil(pOuId){
   return papelNoPerfil(p)==="dono";
 }
 function exigirEdicaoPerfil(perfilId){
+  const alvo=syncPerfilPorId(perfilId||state.activeProfileId);
+  if(alvo&&perfilArquivado(alvo)){
+    alert("📦 Este perfil está arquivado/desativado: não aceita lançamentos nem edições. Restaure em Meus perfis → Perfis arquivados.");
+    return false;
+  }
   if(podeEditarPerfil(perfilId||state.activeProfileId))return true;
   alert("👁️ Você está como leitor neste perfil: pode consultar, mas não lançar nem editar. Peça ao dono para mudar seu papel para Editor.");
   return false;
@@ -2343,7 +2518,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v30-20261227";
+const APP_VERSAO="financas-v31-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -2632,6 +2807,15 @@ function syncAgora(){
       let push={enviados:0,falhas:[],aguardando:[]},pushErro=null;
       try{push=await syncPush();}catch(e){pushErro=e.message;}
       const pull=await syncPull();
+      // Exclusão de perfil vencida (30 dias): só agora, depois do pull,
+      // para um cancelar/restaurar de outro aparelho ter chegado antes.
+      try{
+        const excluidosPerfil=processarExclusoesPerfilPendentes({aposSync:true});
+        if(excluidosPerfil.length){
+          const push2=await syncPush();
+          push.enviados+=push2.enviados;push.falhas.push(...push2.falhas);
+        }
+      }catch(e){push.falhas.push({colecao:"exclusão de perfil",status:"",detalhe:e.message});}
       if(pushErro)push.falhas.push({colecao:"envio",status:"",detalhe:pushErro});
       const partes=[];
       if(push.falhas.length)partes.push(push.falhas.length+" item(ns) recusado(s): "+
@@ -3561,7 +3745,11 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")fecharGaveta();});
 
 function mudaMes(n){const d=new Date(mesAtual+"-15T12:00:00");d.setMonth(d.getMonth()+n);mesAtual=d.toISOString().slice(0,7);render();}
 function togglePrivado(){state.privado=!state.privado;salvar();render();}
-function trocarPerfil(id){state.activeProfileId=id;salvar();ir("resumo");}
+function trocarPerfil(id){
+  const p=syncPerfilPorId(id);
+  if(p&&perfilArquivado(p))return alert("Este perfil está arquivado/desativado. Restaure em Meus perfis → Perfis arquivados para voltar a usar.");
+  state.activeProfileId=id;salvar();ir("resumo");
+}
 function limparExemplosDoPerfil(pid){
   // Remove só itens marcados como exemplo deste perfil; dados reais e outros perfis ficam.
   const antes=state.contas.length+state.cartoes.length+state.transacoes.length;
@@ -7070,6 +7258,7 @@ syncCapturarSessao();
 conviteCapturarLink();
 syncPrepararAbertura();
 uiRestaurar(); // reabre onde parou: tela, mês, filtros e rolagem do aparelho
+processarExclusoesPerfilPendentes(); // uso local sem login; logado espera a sincronização
 if(syncEstado().convitePendente){view="entrada";uiScrollRestaurar=0;}
 render();
 armarAlertaSair(); // botão voltar pergunta antes de sair do aplicativo
