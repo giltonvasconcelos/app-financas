@@ -18,7 +18,7 @@
    neste aparelho, aplicados antes da primeira pintura. */
 try{var _f=localStorage.getItem("financasFonte");if(_f==="menor"||_f==="maior"||_f==="muito-maior")document.documentElement.classList.add("fonte-"+_f);
 if(localStorage.getItem("financasContraste")==="1")document.documentElement.classList.add("contraste");
-if(localStorage.getItem("financasTema")==="claro")document.documentElement.classList.add("tema-claro");}catch(e){}</script>
+var _t=localStorage.getItem("financasTema");if(_t==="claro"||_t==="areia")document.documentElement.classList.add("tema-claro");if(_t==="oceano"||_t==="areia"||_t==="violeta")document.documentElement.classList.add("tema-"+_t);}catch(e){}</script>
 <style>
 :root{--bg:#101828;--card:#18243a;--card2:#1c2a42;--text:#fff;--muted:#aac8dc;--accent:#14b4a0;--accent2:#14dcbe;--red:#f0646e;--green:#3cd296;--blue:#5aa0ff;--radius:20px}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -269,6 +269,12 @@ html.fonte-muito-maior .saldo{font-size:2.1rem}
 .tema-opcoes button.ativo{border-color:var(--accent2);outline:2px solid var(--accent2);outline-offset:1px}
 .tema-opcoes .amostra-claro{background:#f4f7f5;color:#14231f}
 .tema-opcoes .amostra-escuro{background:#101828;color:#fff}
+.tema-opcoes .amostra-oceano{background:#071c2c;color:#e8f6fd}
+.tema-opcoes .amostra-areia{background:#faf3e7;color:#33241a}
+.tema-opcoes .amostra-violeta{background:#1d1430;color:#f1eaff}
+.tema-opcoes button:last-child{grid-column:1/-1}
+.tema-opcoes .bolinhas{display:flex;gap:6px;justify-content:center;margin-top:8px}
+.tema-opcoes .bolinhas i{width:16px;height:16px;border-radius:50%;display:block;border:1px solid rgba(128,128,128,.45)}
 .tema-opcoes .rot{display:block;font-size:.8rem;font-weight:600;margin-top:2px}
 /* Tema Claro: paleta clara, contraste AA no texto principal/secundário */
 html.tema-claro{--bg:#f4f7f5;--card:#ffffff;--card2:#e3efe9;--text:#14231f;--muted:#3d574e;--accent:#0b7a6b;--accent2:#0b6e5f;--red:#b4232e;--green:#0a6e45;--blue:#175cd3;color-scheme:light}
@@ -305,6 +311,33 @@ html.tema-claro.contraste{--muted:#223f36;--card:#ffffff;--card2:#d7e8df;--red:#
 html.tema-claro.contraste .card,html.tema-claro.contraste .tx,html.tema-claro.contraste .perfil-card{border:2px solid #7fa393}
 html.tema-claro.contraste .bottomnav button{color:#14231f}
 html.tema-claro.contraste .tag{background:#c4ddd0;color:#14231f}
+
+/* Seletor de 5 temas (27/12/2026, aguardando aval): Claro, Escuro,
+   Oceano, Areia e Violeta — contraste AA no texto principal/secundário. */
+html.tema-oceano{--bg:#071c2c;--card:#0d2f45;--card2:#123a54;--text:#f2f9fd;--muted:#b7d9ea;--accent:#0369a1;--accent2:#38bdf8;--red:#fda4af;--green:#6ee7b7;--blue:#7dd3fc;color-scheme:dark}
+html.tema-oceano input,html.tema-oceano select,html.tema-oceano textarea{background:#082337;color:#f2f9fd;border-color:#1d4e6b}
+html.tema-oceano .tag{background:#164e6e;color:#dff2fd}
+html.tema-oceano .bottomnav{border-top-color:#1d4e6b}
+html.tema-oceano .bottomnav button{color:#c4e3f2}
+html.tema-oceano .bottomnav button.ativo{color:#38bdf8;background:rgba(56,189,248,.16)}
+html.tema-violeta{--bg:#1d1430;--card:#2b1f47;--card2:#37295c;--text:#f6f1ff;--muted:#d8c9f2;--accent:#7c3aed;--accent2:#c4b5fd;--red:#fda4af;--green:#6ee7b7;--blue:#a5b4fc;color-scheme:dark}
+html.tema-violeta input,html.tema-violeta select,html.tema-violeta textarea{background:#241a3d;color:#f6f1ff;border-color:#4c3a75}
+html.tema-violeta .tag{background:#45306e;color:#eadfff}
+html.tema-violeta .bottomnav{border-top-color:#4c3a75}
+html.tema-violeta .bottomnav button{color:#e2d4f7}
+html.tema-violeta .bottomnav button.ativo{color:#c4b5fd;background:rgba(167,139,250,.18)}
+html.tema-areia{--bg:#faf3e7;--card:#fffdf8;--card2:#f0dfc8;--text:#33241a;--muted:#5f4633;--accent:#9a430c;--accent2:#8a3b08;--red:#b4232e;--green:#166534;--blue:#1d4ed8;color-scheme:light}
+html.tema-areia input,html.tema-areia select,html.tema-areia textarea{background:#fffdf8;color:#33241a;border-color:#c9a87c}
+html.tema-areia .card,html.tema-areia .tx,html.tema-areia .perfil-card{border-color:#e3cdaa}
+html.tema-areia .tag{background:#f3e2c7;color:#5f3a17}
+html.tema-areia .bottomnav{border-top-color:#e3cdaa}
+html.tema-areia .bottomnav button{color:#5f4633}
+html.tema-areia .bottomnav button.ativo{color:#8a3b08;background:rgba(154,67,12,.14)}
+html.tema-areia .btn.sec{color:#33241a}
+html.tema-areia .modal,html.tema-areia .gaveta,html.tema-areia .sidebar{background:#fffdf8;color:#33241a}
+html.tema-areia .status-chips button.ativo{background:#9a430c;border-color:#9a430c;color:#fff}
+html.contraste.tema-oceano,html.contraste.tema-violeta{--muted:#eef6fb}
+html.contraste.tema-areia{--muted:#3d2a1c}
 </style>
 </head>
 <body>
@@ -1622,11 +1655,17 @@ function definirFonte(f){
   if(f==="menor"||f==="maior"||f==="muito-maior")document.documentElement.classList.add("fonte-"+f);
   render();
 }
-function temaAtual(){try{return localStorage.getItem("financasTema")==="claro"?"claro":"escuro";}catch(e){return "escuro";}}
+const TEMAS=["claro","escuro","oceano","areia","violeta"];
+const TEMA_COR={claro:"#f4f7f5",escuro:"#101828",oceano:"#071c2c",areia:"#faf3e7",violeta:"#1d1430"};
+function temaAtual(){try{const t=localStorage.getItem("financasTema");return TEMAS.includes(t)?t:"escuro";}catch(e){return "escuro";}}
 function definirTema(t){
-  try{if(t==="claro")localStorage.setItem("financasTema","claro");else localStorage.removeItem("financasTema");}catch(e){}
-  document.documentElement.classList.toggle("tema-claro",t==="claro");
-  const m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="claro"?"#f4f7f5":"#101828");
+  if(!TEMAS.includes(t))t="escuro";
+  try{if(t==="escuro")localStorage.removeItem("financasTema");else localStorage.setItem("financasTema",t);}catch(e){}
+  const h=document.documentElement;
+  h.classList.remove("tema-claro","tema-oceano","tema-areia","tema-violeta");
+  if(t==="claro"||t==="areia")h.classList.add("tema-claro");
+  if(t==="oceano"||t==="areia"||t==="violeta")h.classList.add("tema-"+t);
+  const m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",TEMA_COR[t]);
   render();
 }
 function definirContraste(ligado){
@@ -1637,14 +1676,14 @@ function definirContraste(ligado){
 function aparenciaHTML(){
   const f=fonteAtual();const tema=temaAtual();
   const op=(k,letra,rot,px)=>`<button class="${f===k?"ativo":""}" aria-pressed="${f===k}" onclick="definirFonte('${k}')"><span style="font-size:${px}px">${letra}</span><span class="rot">${rot}</span></button>`;
-  const top=(k,rot,sub)=>`<button class="amostra-${k} ${tema===k?"ativo":""}" aria-pressed="${tema===k}" onclick="definirTema('${k}')">${rot}<span class="rot">${sub}</span></button>`;
+  const top=(k,rot,sub,cores)=>`<button class="amostra-${k} ${tema===k?"ativo":""}" aria-pressed="${tema===k}" aria-label="Tema ${rot}" onclick="definirTema('${k}')">${rot}<span class="rot">${sub}</span><span class="bolinhas" aria-hidden="true">${cores.map(c=>`<i style="background:${c}"></i>`).join("")}</span></button>`;
   return `<div class="card"><strong>🔎 Aparência e acessibilidade</strong>
   <p class="muted" style="margin-top:8px">Tamanho da letra neste aparelho. Vale para o texto principal e fica salvo aqui — não muda seus dados nem a sincronização.</p>
   <div class="fonte-opcoes" role="group" aria-label="Tamanho da letra">${op("menor","A−","Menor",15)}${op("normal","A","Normal",19)}${op("maior","A+","Maior",24)}${op("muito-maior","A++","Muito maior — 60+",28)}</div>
   <p style="margin-top:14px">Exemplo: <strong>Saldo do perfil R$ 4.430,68</strong> — lançamento de hoje, conta corrente.</p>
   <p style="margin-top:16px"><strong>Cores da tela</strong></p>
-  <p class="muted" style="margin-top:4px">Dois perfis de cores, salvos neste aparelho: claro para ler de dia, escuro para ler à noite.</p>
-  <div class="tema-opcoes" role="group" aria-label="Cores da tela">${top("claro","☀️ Claro","fundo claro, letra escura")}${top("escuro","🌙 Escuro","fundo escuro, letra clara")}</div>
+  <p class="muted" style="margin-top:4px">Cinco temas agradáveis, salvos neste aparelho. Toque numa amostra para aplicar na hora — seus dados não mudam.</p>
+  <div class="tema-opcoes" role="group" aria-label="Cores da tela">${top("claro","☀️ Claro","fundo claro, letra escura",["#f4f7f5","#0b7a6b","#14231f"])}${top("escuro","🌙 Escuro","fundo escuro, letra clara",["#101828","#14b4a0","#ffffff"])}${top("oceano","🌊 Oceano","azul profundo e calmo",["#071c2c","#38bdf8","#f2f9fd"])}${top("areia","🏖️ Areia","claro e quente, acolhedor",["#faf3e7","#9a430c","#33241a"])}${top("violeta","💜 Violeta","roxo suave para a noite",["#1d1430","#a78bfa","#f6f1ff"])}</div>
   <label class="checkline" style="display:flex;justify-content:space-between;align-items:center;padding:14px 4px 4px;border-top:1px solid var(--card2);margin-top:12px"><span><strong>Contraste reforçado</strong><br><span class="muted">Texto e bordas mais fortes para ler melhor.</span></span><input type="checkbox" ${contrasteAtual()?"checked":""} onchange="definirContraste(this.checked)" style="width:28px;height:28px;flex:none" aria-label="Contraste reforçado"></label>
   <p class="muted" style="margin-top:8px">Botões principais já têm toque confortável (mínimo de 48px) e o menu inferior não muda de tamanho.</p></div>`;
 }
