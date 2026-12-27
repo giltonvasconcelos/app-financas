@@ -1385,7 +1385,81 @@ function syncEstado(){
   if(s.ultimoPull===undefined)s.ultimoPull=null;
   if(!s.deviceId)s.deviceId=uid();
   if(s.usuario===undefined)s.usuario=null;
+  if(s.contaDonaLocal===undefined)s.contaDonaLocal=null;
+  if(s.migracaoConfirmadaPara===undefined)s.migracaoConfirmadaPara=null;
+  if(!s.ultimoPullPorConta||typeof s.ultimoPullPorConta!=="object")s.ultimoPullPorConta={};
+  if(s.trocaContaPendente===undefined)s.trocaContaPendente=null;
+  // Legado (pré-isolamento): migração já confirmada com sessão = esta conta
+  // é a dona dos dados do aparelho. Adota uma única vez.
+  if(!s.contaDonaLocal&&s.migracaoConfirmada&&s.usuario&&s.usuario.id){
+    s.contaDonaLocal={id:s.usuario.id,email:s.usuario.email||""};
+    s.migracaoConfirmadaPara=s.usuario.id;
+    if(s.ultimoPull&&!s.ultimoPullPorConta[s.usuario.id])s.ultimoPullPorConta[s.usuario.id]=s.ultimoPull;
+    s.fila.forEach(f=>{if(!f.contaId)f.contaId=s.usuario.id;});
+  }
   return s;
+}
+function syncPodeSincronizar(){
+  const s=syncEstado();
+  return !!(SYNC_ATIVO&&s.sessao&&s.usuario&&s.usuario.id&&!s.trocaContaPendente&&
+    s.contaDonaLocal&&s.contaDonaLocal.id===s.usuario.id&&
+    s.migracaoConfirmadaPara===s.usuario.id);
+}
+function syncAoEntrar(){
+  // Isolamento por conta: aparelho amarrado a uma conta. Login diferente
+  // pausa a sincronização e pergunta — nada sobe para a conta errada.
+  const s=syncEstado();
+  if(!s.usuario||!s.usuario.id)return;
+  if(s.contaDonaLocal&&s.contaDonaLocal.id!==s.usuario.id){
+    s.trocaContaPendente={de:s.contaDonaLocal,para:{id:s.usuario.id,email:s.usuario.email||""}};
+    s.migracaoPendente=false;
+    s.ultimoErro="Sincronização pausada: os dados deste aparelho são de outra conta ("+
+      (s.contaDonaLocal.email||"conta anterior")+"). Nada foi enviado para esta conta.";
+  }else if(s.contaDonaLocal&&s.contaDonaLocal.id===s.usuario.id){
+    s.trocaContaPendente=null;
+    if(s.migracaoConfirmadaPara!==s.usuario.id)s.migracaoPendente=true;
+  }else if(!s.migracaoConfirmadaPara){
+    s.migracaoPendente=true;
+  }
+}
+async function entradaTrocaManter(){
+  const s=syncEstado();
+  alert("Dados mantidos neste aparelho, sem enviar para esta conta.\n\n"+
+    "Para sincronizar, saia e entre com a conta dona dos dados ("+
+    ((s.contaDonaLocal&&s.contaDonaLocal.email)||"conta anterior")+").");
+  render();
+}
+async function entradaTrocaEnviar(){
+  const s=syncEstado();
+  if(!confirm("Enviar os dados deste aparelho para ESTA conta ("+(s.usuario.email||"")+")?\n\n"+
+    "Eles deixam de pertencer à conta anterior neste aparelho. Faça backup antes se quiser voltar atrás."))return;
+  s.contaDonaLocal={id:s.usuario.id,email:s.usuario.email||""};
+  s.migracaoConfirmadaPara=s.usuario.id;s.migracaoConfirmada=true;
+  s.trocaContaPendente=null;s.migracaoPendente=false;
+  s.ultimoPull=s.ultimoPullPorConta[s.usuario.id]||null;
+  s.fila.forEach(f=>{f.contaId=s.usuario.id;});
+  try{await syncPull();}catch(e){console.warn("Pull pré-troca:",e.message);}
+  syncBootstrap();salvar();const r=await syncAgora();render();
+  alert(r&&r.fila?("Ficaram "+r.fila+" pendente(s) na fila — veja o erro na tela Conta. Nada se perdeu neste aparelho.")
+    :"Dados enviados para esta conta e fila vazia.");
+}
+async function entradaTrocaApagar(){
+  const s=syncEstado();
+  exportarBackup();
+  const dig=prompt("Backup baixado. Para apagar os dados da conta anterior DESTE aparelho e baixar só os desta conta, digite EXCLUIR:");
+  if(dig!=="EXCLUIR"){alert("Nada foi apagado.");return;}
+  const sessao=s.sessao,usuario=s.usuario,porConta=s.ultimoPullPorConta;
+  const novo=seed();novo.onboardingPendente=false;
+  Object.keys(state).forEach(k=>delete state[k]);
+  Object.assign(state,normalizar(novo));
+  const ns=syncEstado();
+  ns.sessao=sessao;ns.usuario=usuario;ns.ultimoPullPorConta=porConta;
+  ns.contaDonaLocal={id:usuario.id,email:usuario.email||""};
+  ns.migracaoConfirmadaPara=usuario.id;ns.migracaoConfirmada=true;
+  ns.trocaContaPendente=null;ns.migracaoPendente=false;ns.fila=[];ns.excluidos=[];
+  ns.ultimoPull=porConta[usuario.id]||null;
+  syncSnapshot=syncFoto();salvar();render();
+  await syncAgora();render();
 }
 const SYNC_PERFIS_EXEMPLO_IDS=new Set(["p-familiar","p-pessoal","p-mei","p-cliente"]);
 const SYNC_PERFIS_EXEMPLO_NOMES=new Set(["familiar","pessoal","mei — serviços","empresa cliente a"]);
@@ -1457,7 +1531,7 @@ function syncFoto(){
 function syncEnfileirar(colecao,id,op,perfilId){
   const s=syncEstado();
   s.fila=s.fila.filter(f=>!(f.colecao===colecao&&f.id===id));
-  s.fila.push({colecao,id,op,perfilId:perfilId||null,em:new Date().toISOString(),tentativas:0});
+  s.fila.push({colecao,id,op,perfilId:perfilId||null,contaId:(s.contaDonaLocal&&s.contaDonaLocal.id)||(s.usuario&&s.usuario.id)||null,em:new Date().toISOString(),tentativas:0});
 }
 function syncObservar(){
   // Chamado por salvar() só com a flag ligada: diff contra a foto anterior.
@@ -1560,12 +1634,20 @@ function syncRemapearCategoriasOrfas(perfisOk){
   // Categorias-semente (modelo Enxuto) podem ficar com perfilId de um
   // perfil que não existe mais neste aparelho (ex.: perfil recriado/
   // adotado com outro id): a fila retém as 51 "aguardando" para sempre.
-  // Remapeia para o perfil real de destino SÓ quando ele é inequívoco:
-  // exatamente um perfil real confirmado no servidor que ainda não tem
-  // esse conjunto de categorias. Se o destino já tiver categoria igual
-  // (nome+tipo+pai), mescla nela em vez de duplicar. Ambíguo: não mexe,
-  // o item continua aguardando nomeado. Só categorias-semente: dado
-  // órfão de outra coleção nunca é movido em silêncio.
+  // Remapeia para o perfil real de destino SÓ quando ele é inequívoco.
+  // v16 exigia destino confirmado no servidor E sobreposição <=2: se o
+  // destino já tinha 3+ nomes do Enxuto no aparelho, ou o membro dele
+  // não confirmou na rodada, ele saía dos candidatos e as 51 ficavam
+  // "perfil removido" sem motivo (aparelho do Gilton, 27/12/2026).
+  // v17 usa evidência, nesta ordem: 1) lançamentos/orçamentos de um
+  // perfil que usam essas categorias; 2) único perfil quase sem o
+  // conjunto; 3) perfil ativo que é o que mais falta o conjunto.
+  // Destino não confirmado ainda recebe o remapeamento LOCAL (identidade
+  // certa, erro nomeado); o upload segue barrado até o membro confirmar.
+  // Se o destino já tiver categoria igual (nome+tipo+pai), mescla nela
+  // em vez de duplicar. Ambíguo: não mexe, mas grava o motivo em
+  // sync.ultimoDiagnosticoOrfas para a tela Conta mostrar. Só
+  // categorias-semente: dado órfão de outra coleção nunca é movido.
   const norm=v=>String(v||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
   const nomesSemente=new Set();
   CATS_ENXUTO.forEach(([nome,tipo,subs])=>{nomesSemente.add(norm(nome)+"|"+tipo);
@@ -1573,19 +1655,59 @@ function syncRemapearCategoriasOrfas(perfisOk){
   const grupos={};
   (state.categorias||[]).filter(c=>!c.exemplo&&c.perfilId&&!syncPerfilPorId(c.perfilId))
     .forEach(c=>{(grupos[c.perfilId]=grupos[c.perfilId]||[]).push(c);});
-  const resultado=[];
+  const resultado=[], diagnosticos=[];
   Object.entries(grupos).forEach(([orfaId,grupo])=>{
     const sementes=grupo.filter(c=>nomesSemente.has(norm(c.nome)+"|"+c.tipo)).length;
-    if(sementes<Math.ceil(grupo.length*0.8))return; // não é conjunto-semente
-    const candidatos=(state.perfis||[]).filter(pf=>syncPerfilReal(pf)&&ehUuid(pf.id)
-      &&(!perfisOk||perfisOk.has(pf.id))).map(pf=>{
+    if(sementes<Math.ceil(grupo.length*0.8)){
+      diagnosticos.push({qtd:grupo.length,sementes,destino:null,
+        motivo:"não é conjunto-semente Enxuto ("+sementes+"/"+grupo.length+")",candidatos:[]});
+      return;
+    }
+    const grupoIds=new Set(grupo.map(c=>c.id));
+    const candidatos=(state.perfis||[]).filter(pf=>syncPerfilReal(pf)&&ehUuid(pf.id)).map(pf=>{
       const doDestino=new Set((state.categorias||[]).filter(c=>c.perfilId===pf.id)
         .map(c=>norm(c.nome)+"|"+c.tipo));
       const sobreposicao=grupo.filter(c=>doDestino.has(norm(c.nome)+"|"+c.tipo)).length;
-      return {pf,sobreposicao};
-    }).filter(x=>x.sobreposicao<=2);
-    if(candidatos.length!==1)return; // ambíguo ou nenhum: não remapeia
-    const destino=candidatos[0].pf, s=syncEstado(), agora=new Date().toISOString();
+      let refs=0;
+      (state.transacoes||[]).forEach(t=>{
+        if(t.perfilId!==pf.id||t.exemplo)return;
+        if(t.categoriaId&&grupoIds.has(t.categoriaId))refs++;
+        (t.rateio||[]).forEach(r=>{if(r.categoriaId&&grupoIds.has(r.categoriaId))refs++;});
+      });
+      (state.orcamentos||[]).forEach(o=>{
+        if(o.perfilId!==pf.id)return;
+        if(o.categoriaId&&grupoIds.has(o.categoriaId))refs++;
+        if(o.subcategoriaId&&grupoIds.has(o.subcategoriaId))refs++;
+      });
+      return {pf,sobreposicao,refs,confirmado:!perfisOk||perfisOk.has(pf.id)};
+    });
+    let escolhido=null,motivo="";
+    const comRefs=candidatos.filter(x=>x.refs>0).sort((a,b)=>b.refs-a.refs);
+    if(comRefs.length&&(comRefs.length===1||comRefs[0].refs>comRefs[1].refs)){
+      escolhido=comRefs[0];
+      motivo="lançamentos de "+(escolhido.pf.nome||"perfil")+" usam essas categorias ("+escolhido.refs+" referência(s))";
+    }else{
+      const quaseSem=candidatos.filter(x=>x.sobreposicao<=Math.max(2,Math.floor(grupo.length*0.25)));
+      if(quaseSem.length===1){
+        escolhido=quaseSem[0];
+        motivo="único perfil quase sem esse conjunto ("+escolhido.sobreposicao+" de "+grupo.length+" já existem nele)";
+      }else{
+        const ativo=candidatos.find(x=>x.pf.id===state.activeProfileId);
+        const outros=candidatos.filter(x=>x!==ativo);
+        if(ativo&&ativo.sobreposicao<=Math.floor(grupo.length*0.35)
+          &&outros.every(x=>x.sobreposicao>ativo.sobreposicao)){
+          escolhido=ativo;
+          motivo="perfil ativo é o que mais falta esse conjunto ("+ativo.sobreposicao+" de "+grupo.length+" já existem nele)";
+        }
+      }
+    }
+    diagnosticos.push({qtd:grupo.length,sementes,
+      destino:escolhido?(escolhido.pf.nome||escolhido.pf.id):null,
+      confirmado:escolhido?escolhido.confirmado:null,
+      motivo:escolhido?motivo:"destino ambíguo — nenhum perfil se destacou pelas referências nem pela falta do conjunto",
+      candidatos:candidatos.map(x=>({nome:x.pf.nome||x.pf.id,sobreposicao:x.sobreposicao,refs:x.refs,confirmado:x.confirmado}))});
+    if(!escolhido)return; // ambíguo: não remapeia, motivo gravado acima
+    const destino=escolhido.pf, s=syncEstado(), agora=new Date().toISOString();
     const mapa={}, mescladas=[];
     const ordenado=grupo.slice().sort((a,b)=>(a.paiId?1:0)-(b.paiId?1:0));
     ordenado.forEach(c=>{
@@ -1620,9 +1742,18 @@ function syncRemapearCategoriasOrfas(perfisOk){
     s.fila.forEach(f=>{if(f.perfilId===orfaId&&mapa[f.id])f.perfilId=destino.id;});
     const remapeadas=grupo.length-mescladas.length;
     s.ultimoRemapeamentoOrfao={em:agora,para:destino.nome||destino.id,remapeadas,mescladas:mescladas.length};
-    resultado.push({de:orfaId,para:destino.id,paraNome:destino.nome,remapeadas,mescladas:mescladas.length});
+    resultado.push({de:orfaId,para:destino.id,paraNome:destino.nome,remapeadas,mescladas:mescladas.length,motivo,confirmado:escolhido.confirmado});
   });
+  syncEstado().ultimoDiagnosticoOrfas=diagnosticos;
   return resultado;
+}
+function syncDiagnosticoOrfasHTML(){
+  const ds=syncEstado().ultimoDiagnosticoOrfas;
+  if(!Array.isArray(ds)||!ds.length)return "";
+  return ds.map(d=>{
+    const cand=(d.candidatos||[]).map(c=>esc(c.nome)+": "+c.sobreposicao+" já tem, "+c.refs+" referência(s)"+(c.confirmado?"":", membro não confirmado")).join(" • ");
+    return `<br><span class="muted">Categorias sem perfil (${d.qtd}): ${d.destino?"→ <strong>"+esc(d.destino)+"</strong> — ":""}${esc(d.motivo)}${d.destino&&d.confirmado===false?" — aguardando confirmação de membro para subir":""}${cand?"<br>"+cand:""}</span>`;
+  }).join("");
 }
 function syncMesclar(colecao,remotos){
   // LWW por atualizado_em; tombstone remoto remove local sem ressuscitar.
@@ -1729,7 +1860,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v16-20261227";
+const APP_VERSAO="financas-v17-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -1828,13 +1959,13 @@ async function syncPush(){
 }
 async function syncPull(){
   if(!SYNC_ATIVO)return {aplicados:0,motivo:"desligado"};
-  const s=syncEstado();let aplicados=0,maior=s.ultimoPull;
+  const s=syncEstado();const uidPull=s.usuario&&s.usuario.id;let aplicados=0;const cursorPull=(uidPull&&s.ultimoPullPorConta[uidPull])||null;let maior=cursorPull;
   await syncRenovarSessao(false);
   for(const colecao of Object.keys(COLECOES_SYNC)){
     // PostgREST corta em 1000 linhas: paginar até esgotar.
     for(let offset=0;;offset+=1000){
       const q="?select=*&order=atualizado_em.asc&limit=1000&offset="+offset+
-        (s.ultimoPull?"&atualizado_em=gt."+encodeURIComponent(s.ultimoPull):"");
+        (cursorPull?"&atualizado_em=gt."+encodeURIComponent(cursorPull):"");
       const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+COLECOES_SYNC[colecao].tabela+q,
         {headers:syncCabecalhos()});
       if(!resp.ok)throw new Error("pull "+colecao+": HTTP "+resp.status);
@@ -1844,7 +1975,7 @@ async function syncPull(){
       if(linhas.length<1000)break;
     }
   }
-  s.ultimoPull=maior;syncSnapshot=syncFoto();salvar();render();
+  s.ultimoPull=maior;if(uidPull)s.ultimoPullPorConta[uidPull]=maior;syncSnapshot=syncFoto();salvar();render();
   return {aplicados};
 }
 let syncEmAndamento=null;
@@ -1853,6 +1984,12 @@ function syncAgora(){
   if(syncEmAndamento)return syncEmAndamento;
   syncEmAndamento=(async()=>{
     const s=syncEstado();
+    if(!syncPodeSincronizar()){
+      if(s.trocaContaPendente)s.ultimoErro="Sincronização pausada: os dados deste aparelho são de outra conta ("+
+        ((s.contaDonaLocal&&s.contaDonaLocal.email)||"conta anterior")+"). Nada foi enviado para esta conta.";
+      salvar();render();
+      return {ok:false,motivo:"conta-diferente-ou-migracao-pendente",fila:s.fila.length};
+    }
     try{
       await syncVerificarDono();
       const push=await syncPush();
@@ -1908,7 +2045,7 @@ async function syncConfirmarCodigoEmail(email,codigo){
   s.sessao={access_token:sessao.access_token,refresh_token:sessao.refresh_token,
     expiraEm:Date.now()+1000*(sessao.expires_in||3600)};
   if(sessao.user)s.usuario={id:sessao.user.id,email:sessao.user.email};
-  salvar();syncVerificarDono();instalarAposLogin();
+  syncAoEntrar();salvar();syncVerificarDono();instalarAposLogin();
   return {entrou:true};
 }
 
@@ -1956,19 +2093,19 @@ function syncCapturarSessao(){
     expiraEm:Date.now()+1000*(parseInt(p.get("expires_in"),10)||3600)};
   try{const jwt=JSON.parse(atob(p.get("access_token").split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));
     s.usuario={id:jwt.sub,email:jwt.email||""};}catch(e){}
-  if(!s.migracaoConfirmada)s.migracaoPendente=true;
+  syncAoEntrar();
   history.replaceState(null,"",location.pathname);
   salvar();instalarAposLogin();
   return true;
 }
 if(typeof window!=="undefined"){
-  window.addEventListener("online",()=>{if(SYNC_ATIVO)syncAgora();});
+  window.addEventListener("online",()=>{if(syncPodeSincronizar())syncAgora();});
   document.addEventListener("visibilitychange",()=>{
-    if(document.visibilityState==="visible"&&SYNC_ATIVO&&syncEstado().sessao&&syncEstado().migracaoConfirmada)syncAgora();
+    if(document.visibilityState==="visible"&&SYNC_ATIVO&&syncPodeSincronizar())syncAgora();
   });
   setInterval(()=>{
     const s=syncEstado();
-    if(SYNC_ATIVO&&navigator.onLine&&s.sessao&&s.migracaoConfirmada&&s.fila.length)syncAgora();
+    if(SYNC_ATIVO&&navigator.onLine&&syncPodeSincronizar()&&s.fila.length)syncAgora();
   },60000);
 }
 
@@ -1984,12 +2121,16 @@ async function entradaEnviarCodigo(){
 async function entradaConfirmarCodigo(){
   const codigo=(document.getElementById("entrada-codigo")||{}).value||"";
   try{await syncConfirmarCodigoEmail(entradaEmail.trim(),codigo);
-    const s=syncEstado();if(!s.migracaoConfirmada)s.migracaoPendente=true;salvar();render();}
+    syncAoEntrar();salvar();render();}
   catch(e){alert(e.message);}
 }
 async function entradaConfirmarMigracao(){
   if(!confirm("Enviar os dados deste aparelho para a sua conta e sincronizar? Faça backup antes se quiser voltar atrás."))return;
   const s=syncEstado();s.migracaoPendente=false;s.migracaoConfirmada=true;
+  if(s.usuario&&s.usuario.id){s.contaDonaLocal={id:s.usuario.id,email:s.usuario.email||""};
+    s.migracaoConfirmadaPara=s.usuario.id;s.trocaContaPendente=null;
+    s.ultimoPull=s.ultimoPullPorConta[s.usuario.id]||null;
+    s.fila.forEach(f=>{if(!f.contaId)f.contaId=s.usuario.id;});}
   // Pull primeiro: se a conta já tem este perfil (outro aparelho/restauração),
   // adota o id existente em vez de enviar um duplicado.
   try{await syncPull();}catch(e){console.warn("Pull pré-migração:",e.message);}
@@ -1997,13 +2138,16 @@ async function entradaConfirmarMigracao(){
   alert(r&&r.fila?("Ficaram "+r.fila+" pendente(s) na fila — veja o erro na tela Conta e sincronização. Nada se perdeu neste aparelho.")
     :"Sincronização ligada e fila vazia. Sem internet, o app continua offline e envia ao reconectar.");
 }
-function entradaSair(){const s=syncEstado();s.sessao=null;s.usuario=null;s.donoApp=false;s.donoUserId=null;salvar();render();}
+function entradaSair(){const s=syncEstado();
+  if(s.fila.length&&!confirm(s.fila.length+" item(ns) ainda não subiram. Eles ficam neste aparelho e só sobem na sua conta ("+((s.contaDonaLocal&&s.contaDonaLocal.email)||(s.usuario&&s.usuario.email)||"")+") ao entrar de novo.\n\nSair mesmo assim?"))return;
+  s.sessao=null;s.usuario=null;s.donoApp=false;s.donoUserId=null;salvar();render();}
 function viewEntrada(){
   const fila=syncEstado().fila.length, filaResumo=syncResumoFila();
   const sessao=syncEstado().sessao, usuario=syncEstado().usuario;
   if(sessao&&entradaSim!=="offline")entradaSim="dentro";
   const selo=!SYNC_ATIVO?`<div class="aviso">⚠️ Falta colar a <strong>chave pública (anon/publishable)</strong> do projeto app-financas no código — sem ela o login não liga. Nenhum segredo entra no app.</div>`
     :syncErroRetorno?`<div class="aviso">⚠️ ${esc(syncErroRetorno)}</div>`
+    :syncEstado().trocaContaPendente?`<div class="aviso">⏸️ <strong>Sincronização pausada.</strong> Os dados deste aparelho são de outra conta (${esc((syncEstado().contaDonaLocal&&syncEstado().contaDonaLocal.email)||"conta anterior")}). Nada foi enviado para esta conta. Escolha abaixo o que fazer.</div>`
     :syncEstado().migracaoPendente?`<div class="aviso">✅ Login feito. <strong>Nada foi enviado ainda.</strong> Confira e confirme a migração dos dados deste aparelho.</div>`:"";
   let corpo="";
   if(entradaSim==="fora"){
@@ -2074,8 +2218,11 @@ function viewEntrada(){
     corpo=`<div class="card">
       <strong>✅ Conta conectada${usuario&&usuario.email?" — "+esc(usuario.email):""}</strong>
       <p class="muted" style="margin-top:8px">Seus perfis neste aparelho sobem para a sua conta e passam a sincronizar com seus outros aparelhos e com as pessoas convidadas.</p>
-      ${fila?`<p style="margin-top:10px">⏳ <strong>${fila} pendente${fila===1?"":"s"} ainda não sincronizado${fila===1?"":"s"}${filaResumo?" ("+esc(filaResumo)+")":""}.</strong>${syncEstado().ultimoErro?`<br><span class="muted">Último erro: ${esc(syncEstado().ultimoErro)}</span>`:""}</p>`:`<p style="margin-top:10px">☁️ Sincronizado • fila vazia</p>`}
-      ${syncEstado().migracaoPendente?`<button class="btn" onclick="entradaConfirmarMigracao()">Confirmar migração e sincronizar</button>`:`<button class="btn sec" onclick="syncAgora().then(render)">Sincronizar agora</button>`}
+      ${fila?`<p style="margin-top:10px">⏳ <strong>${fila} pendente${fila===1?"":"s"} ainda não sincronizado${fila===1?"":"s"}${filaResumo?" ("+esc(filaResumo)+")":""}.</strong>${syncEstado().ultimoErro?`<br><span class="muted">Último erro: ${esc(syncEstado().ultimoErro)}</span>`:""}${syncDiagnosticoOrfasHTML()}</p>`:`<p style="margin-top:10px">☁️ Sincronizado • fila vazia</p>`}
+      ${syncEstado().trocaContaPendente?`<button class="btn" onclick="entradaTrocaManter()">Manter neste aparelho, sem enviar (recomendado)</button>
+      <button class="btn sec" onclick="entradaTrocaEnviar()">Enviar estes dados para esta conta</button>
+      <button class="btn sec" onclick="entradaTrocaApagar()">Apagar deste aparelho e baixar os desta conta</button>`
+      :syncEstado().migracaoPendente?`<button class="btn" onclick="entradaConfirmarMigracao()">Confirmar migração e sincronizar</button>`:`<button class="btn sec" onclick="syncAgora().then(render)">Sincronizar agora</button>`}
       <button class="btn sec" onclick="entradaSair()">Sair da conta</button>
       <p class="muted" style="margin-top:10px;font-size:.85rem">Sair não apaga nada: os dados continuam neste aparelho e na sua conta.</p>
       <p class="muted" style="margin-top:4px;font-size:.75rem">Versão do app: ${APP_VERSAO}</p>
@@ -4893,7 +5040,7 @@ document.addEventListener("click",e=>{
 syncCapturarSessao();
 render();
 if(SYNC_ATIVO&&syncEstado().sessao)syncVerificarDono();
-if(SYNC_ATIVO&&syncEstado().sessao&&syncEstado().migracaoConfirmada)syncAgora();
+if(SYNC_ATIVO&&syncPodeSincronizar())syncAgora();
 </script>
 <script>
 /* PWA: registra o service worker só em contexto seguro (https/localhost).
