@@ -637,7 +637,7 @@ function normalizar(s){
   });
   delete s.cargaDezembro; // versão pública: dados importados ficam como estão
   const ativoOk=s.perfis.find(p=>p.id===s.activeProfileId&&!p.arquivadoPerfil&&!p.arquivadoDuplicado);
-  if(!ativoOk){const outro=s.perfis.find(p=>!p.arquivadoPerfil&&!p.arquivadoDuplicado)||s.perfis[0];
+  if(!ativoOk){const outro=s.perfis.find(p=>!p.arquivadoPerfil&&!p.arquivadoDuplicado);
     s.activeProfileId=outro?outro.id:null;}
   return s;
 }
@@ -646,7 +646,7 @@ function carregar(){
   const s=seed();localStorage.setItem(KEY,JSON.stringify(s));return s;
 }
 function salvar(){if(SYNC_ATIVO)syncObservar();localStorage.setItem(KEY,JSON.stringify(state));}
-const perfilAtivo=()=>state.perfis.find(p=>p.id===state.activeProfileId&&!p.arquivadoPerfil&&!p.arquivadoDuplicado)||state.perfis.find(p=>!p.arquivadoPerfil&&!p.arquivadoDuplicado)||state.perfis[0];
+const perfilAtivo=()=>state.perfis.find(p=>p.id===state.activeProfileId&&!p.arquivadoPerfil&&!p.arquivadoDuplicado)||state.perfis.find(p=>!p.arquivadoPerfil&&!p.arquivadoDuplicado);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function fmt(v){if(state.privado)return "R$ ••••";return v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});}
 const doPerfil=(arr,pid)=>arr.filter(x=>x.perfilId===(pid||state.activeProfileId));
@@ -1028,7 +1028,17 @@ function viewResumo(){
 function verificarPendentes(aba){filtroStatus="pendentes";abaTx=aba||"despesas";ir("transacoes");}
 function trocarAbaTx(k){abaTx=k;render();}
 function trocarStatusTx(k){filtroStatus=k;render();}
-function semPerfil(){return `<h1>Finanças</h1><p class="muted" style="margin-top:10px">Crie seu primeiro perfil para começar.</p><button class="btn" onclick="formPerfil()">+ Novo perfil</button>`;}
+function semPerfil(){
+  const arquivados=(state.perfis||[]).filter(perfilArquivado);
+  if(arquivados.length)return `<h1>⏳ Aguardando um perfil ativo</h1>
+  <div class="card"><strong>Todos os perfis deste aparelho estão arquivados/desativados.</strong>
+  <p class="muted" style="margin-top:8px">Nada foi apagado. Aceite o convite do perfil compartilhado, restaure um perfil arquivado ou crie um novo perfil para voltar a lançar.</p></div>
+  ${conviteBannerHTML()}${avisosExclusaoPerfilHTML()}${perfisArquivadosHTML()}
+  <button class="btn" onclick="formPerfil()">+ Novo perfil</button>
+  <button class="btn sec" onclick="ir('entrada')">👤 Conta e sincronização</button>
+  <button class="btn danger" onclick="formLimparAparelho()">🧹 Limpar este aparelho/app</button>`;
+  return `<h1>Finanças</h1><p class="muted" style="margin-top:10px">Crie seu primeiro perfil para começar.</p><button class="btn" onclick="formPerfil()">+ Novo perfil</button>`;
+}
 function perfisDuplicados(p){
   const norm=v=>String(v||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
   return (state.perfis||[]).filter(o=>o.id!==p.id&&syncPerfilReal(o)&&
@@ -1139,6 +1149,7 @@ function arquivarCopiaDuplicada(copiaId,manterId){
     "O perfil ativo passa a ser o compartilhado."))return;
   copia.arquivadoDuplicado=true;copia.arquivadoDuplicadoEm=new Date().toISOString();
   copia.arquivadoPerfil=true;copia.arquivadoPerfilEm=copia.arquivadoDuplicadoEm;
+  syncQuarentenaFila(copia.id,"perfil arquivado/desativado",{excetoPerfil:true});
   state.activeProfileId=manter.id;salvar();renderResolverDuplicado();render();
   mostrarToast("Cópia arquivada. Perfil compartilhado ativo.");
 }
@@ -1219,11 +1230,11 @@ function formArquivarPerfil(perfilId){
   <p class="muted">${r.transacoes} lançamento(s) • saldo ${fmt(r.saldo)} • ${r.contas} conta(s) • ${r.cartoes} cartão(ões)</p>
   ${outros.length?`<div class="aviso">⚠️ Este perfil é compartilhado com ${outros.length} pessoa(s) (${esc(outros.map(m=>m.nome||m.email||"pessoa").join(", "))}). Arquivar/desativar vale para todo mundo ao sincronizar; excluir em 30 dias remove o acesso de todos.</div>`:""}
   ${pendentes?`<div class="aviso">⚠️ Há ${pendentes} convite(s) pendente(s) neste perfil. Cancele os convites em Pessoas e convites se ninguém mais deve entrar.</div>`:""}
-  ${unico?`<div class="aviso">⚠️ Este é o único perfil ativo. Crie ou restaure outro perfil antes de arquivar — o app precisa de um perfil ativo.</div>`:""}
+  ${unico?`<div class="aviso">⏳ Este é o único perfil ativo. Você pode desativá-lo antes de aceitar um convite: o app fica em <strong>Aguardando um perfil ativo</strong>, sem lançar na cópia e sem apagar nada. Depois, aceite o convite, restaure este perfil ou crie outro.</div>`:""}
   <h3 style="margin-top:14px">O que você quer fazer?</h3>
-  <button class="btn" ${unico?"disabled style=\"opacity:.45\"":""} onclick="arquivarPerfil('${p.id}',false)">📦 Arquivar sem prazo</button>
+  <button class="btn" onclick="arquivarPerfil('${p.id}',false)">📦 Arquivar sem prazo</button>
   <p class="muted">Sai da lista principal e fica desativado, sem apagar nada. Dá para restaurar quando quiser. Continua contando na cota do plano enquanto existir.</p>
-  <button class="btn danger" ${unico?"disabled style=\"opacity:.45\"":""} onclick="arquivarPerfil('${p.id}',true)">🗑️ Desativar e excluir em 30 dias</button>
+  <button class="btn danger" onclick="arquivarPerfil('${p.id}',true)">🗑️ Desativar e excluir em 30 dias</button>
   <p class="muted">Arquiva agora e agenda a exclusão definitiva para daqui a 30 dias, com avisos na tela Meus perfis. Até lá dá para <strong>cancelar a exclusão</strong> ou <strong>restaurar o perfil</strong>. Recomendado baixar um backup antes.</p>
   <button class="btn sec" onclick="exportarBackup()">⬇️ Baixar backup completo (JSON)</button>
   <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
@@ -1231,7 +1242,7 @@ function formArquivarPerfil(perfilId){
 function arquivarPerfil(perfilId,excluirEm30){
   const p=syncPerfilPorId(perfilId);if(!p)return;
   if(papelNoPerfil(p)!=="dono")return alert("Só o dono pode arquivar este perfil.");
-  if(perfisAtivosReais().length<2)return alert("Crie ou restaure outro perfil antes de arquivar o único perfil ativo.");
+  const unico=perfisAtivosReais().length<2;
   const outros=membrosReaisOutros(p);
   const quando=new Date(Date.now()+30*86400000);
   const msg=excluirEm30
@@ -1239,8 +1250,10 @@ function arquivarPerfil(perfilId,excluirEm30){
       quando.toLocaleDateString("pt-BR")+")?\n\n"+
       "Até lá dá para cancelar a exclusão ou restaurar em Meus perfis → Perfis arquivados. "+
       "Depois da exclusão, só volta restaurando um backup."+
-      (outros.length?"\n\n⚠️ "+outros.length+" pessoa(s) compartilhada(s) perderão o acesso.":"")
+      (outros.length?"\n\n⚠️ "+outros.length+" pessoa(s) compartilhada(s) perderão o acesso.":"")+
+      (unico?"\n\nComo é o único perfil ativo, o app ficará aguardando um convite, uma restauração ou um novo perfil. A exclusão só será concluída após sincronizar e se houver outro perfil; se continuar sendo o único, ele será mantido para decisão nova.":"")
     :"Arquivar “"+p.nome+"” sem prazo?\n\nEle sai da lista principal, nada é apagado e dá para restaurar em Meus perfis → Perfis arquivados."+
+      (unico?"\n\nComo é o único perfil ativo, o app ficará aguardando um convite, uma restauração ou um novo perfil — sem lançar nesta cópia.":"")+
       (outros.length?"\n\n⚠️ Vale para as "+outros.length+" pessoa(s) compartilhada(s) ao sincronizar.":"");
   if(!confirm(msg))return;
   const agora=new Date().toISOString();
@@ -1251,9 +1264,10 @@ function arquivarPerfil(perfilId,excluirEm30){
     const outro=perfisAtivosReais().find(x=>x.id!==p.id);
     state.activeProfileId=outro?outro.id:null;
   }
+  const pausados=syncQuarentenaFila(p.id,"perfil arquivado/desativado",{excetoPerfil:true});
   salvar();fecharModal();view="perfis";render();
-  mostrarToast(excluirEm30?"Perfil desativado. Exclusão agendada para "+quando.toLocaleDateString("pt-BR")+"."
-    :"Perfil arquivado. Nada foi apagado.");
+  mostrarToast((pausados?pausados+" envio(s) da cópia pausado(s). ":"")+(excluirEm30?"Perfil desativado. Exclusão agendada para "+quando.toLocaleDateString("pt-BR")+"."
+    :"Perfil arquivado. Nada foi apagado."));
 }
 function cancelarExclusaoPerfil(perfilId){
   const p=syncPerfilPorId(perfilId);if(!p)return;
@@ -1269,10 +1283,12 @@ function restaurarPerfilArquivado(perfilId){
   if(papelNoPerfil(p)!=="dono")
     return alert("Só o dono pode restaurar um perfil arquivado para todo mundo.");
   const tinhaExclusao=!!p.excluirPerfilEm;
+  const semAtivo=!perfilAtivo();
   if(!confirm("Restaurar o perfil “"+p.nome+"”"+(tinhaExclusao?" e cancelar a exclusão agendada":"")+"?\n\nEle volta para a lista principal e pode ser usado normalmente."))return;
   delete p.arquivadoPerfil;delete p.arquivadoPerfilEm;
   delete p.arquivadoDuplicado;delete p.arquivadoDuplicadoEm;
   delete p.excluirPerfilEm;delete p.exclusaoPerfilAgendadaEm;
+  if(semAtivo)state.activeProfileId=p.id;
   salvar();render();mostrarToast("Perfil restaurado.");
 }
 function excluirPerfilDefinitivo(p){
@@ -1281,7 +1297,7 @@ function excluirPerfilDefinitivo(p){
     state[c]=(state[c]||[]).filter(e=>e.perfilId!==p.id);});
   state.perfis=state.perfis.filter(x=>x.id!==p.id);
   if(state.activeProfileId===p.id){
-    const outro=perfisAtivosReais()[0]||state.perfis[0];
+    const outro=perfisAtivosReais()[0];
     state.activeProfileId=outro?outro.id:null;
   }
 }
@@ -1354,11 +1370,14 @@ function viewPerfis(){
   const u=usuarioAtualSync();
   return `<h1>Meus perfis</h1><p class="muted" style="margin-top:6px">Toque para entrar • cada perfil é separado${u?`<br>Conta conectada: <strong>${esc(u.email||"")}</strong>`:""}</p>
   ${conviteBannerHTML()}
-  ${cards}
+  ${cards||`<div class="card"><strong>⏳ Aguardando um perfil ativo</strong>
+  <p class="muted" style="margin-top:8px">A cópia desativada não aceita lançamentos e nada foi apagado. Aceite o convite do perfil compartilhado, restaure um perfil arquivado abaixo ou crie um novo perfil.</p>
+  <p class="muted">Versão ${APP_VERSAO.replace("financas-","")}</p></div>`}
   ${avisosExclusaoPerfilHTML()}
   ${perfisArquivadosHTML()}
   <button class="btn" onclick="formPerfil()">+ Novo perfil</button>
   <button class="btn sec" onclick="formConvite()">✉️ Convidar pessoa por e-mail</button>
+  ${!cards?`<button class="btn danger" onclick="formLimparAparelho()">🧹 Limpar este aparelho/app</button>`:""}
   <p class="muted" style="margin-top:12px">O convite vale por 7 dias e só funciona para o e-mail convidado. Editor lança e edita; leitor só consulta.</p>`;
 }
 function viewContas(){
@@ -1774,9 +1793,9 @@ function viewPrivacidade(){
   <p class="muted" style="margin-top:8px">Arquivo completo (JSON) com perfis, contas, cartões, categorias, lançamentos, orçamentos, metas e plano — serve de backup e pode ser restaurado em Mais → Backup. Também dá para baixar todos os lançamentos em CSV, para abrir no Excel.</p>
   <button class="btn sec" onclick="exportarTodosDados()">⬇️ Exportar todos os dados (JSON)</button>
   <button class="btn sec" onclick="exportarLancamentosCSV()">⬇️ Exportar lançamentos (CSV completo)</button></div>
-  <div class="card"><strong>🗑️ Excluir conta e dados deste aparelho</strong>
-  <p class="muted" style="margin-top:8px">Apaga <strong style="color:#fff">todos os perfis e dados locais</strong> e volta às boas-vindas, como primeiro uso. Não há cópia em servidor nesta etapa: sem backup exportado, <strong style="color:#fff">não há como recuperar</strong>.</p>
-  <button class="btn danger" onclick="formExcluirDados()">Excluir todos os dados locais…</button></div>
+  <div class="card"><strong>🧹 Limpar este aparelho/app</strong>
+  <p class="muted" style="margin-top:8px">Apaga perfis, dados e fila de sincronização <strong style="color:#fff">só deste aparelho/navegador</strong>, com backup obrigatório antes. <strong style="color:#fff">Não apaga o servidor nem outros aparelhos</strong>; o que já está na conta volta ao sincronizar. Lançamento só local e fila órfã saem daqui.</p>
+  <button class="btn danger" onclick="formLimparAparelho()">🧹 Limpar este aparelho/app</button></div>
   ${voltar}`;
 }
 function exportarTodosDados(){exportarBackup();}
@@ -1792,24 +1811,60 @@ function exportarLancamentosCSV(){
   const csv="\ufeff"+linhas.map(l=>l.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(";")).join("\n");
   baixarArquivo("financas-lancamentos-todos.csv",csv,"text/csv;charset=utf-8");
 }
-function formExcluirDados(){
-  abrirModal(`<h2>🗑️ Excluir todos os dados?</h2>
-  <p class="muted">Isso apaga <strong style="color:#fff">${state.perfis.length} perfil(is), ${state.contas.length} conta(s), ${state.cartoes.length} cartão(ões) e ${state.transacoes.length} lançamento(s)</strong> deste aparelho e volta às boas-vindas. Nesta etapa não existe cópia em servidor: <strong style="color:#fff">sem backup, não há recuperação</strong>.</p>
-  <button class="btn sec" onclick="exportarTodosDados()">⬇️ Primeiro, exportar backup de tudo (JSON)</button>
-  <label style="margin-top:12px">Para confirmar, digite EXCLUIR<input id="excl-confirma" placeholder="EXCLUIR" autocomplete="off"></label>
-  <button class="btn danger" onclick="executarExclusaoDados()">Excluir tudo deste aparelho</button>
+function formLimparAparelho(){
+  const s=syncEstado(),u=s.usuario;
+  const fila=s.fila.length,pausados=syncFilaPausada().length;
+  abrirModal(`<h2>🧹 Limpar este aparelho/app</h2>
+  <p class="muted">Isto apaga <strong style="color:#fff">só os dados guardados neste aparelho/navegador</strong>: ${state.perfis.length} perfil(is), ${state.contas.length} conta(s), ${state.cartoes.length} cartão(ões), ${state.categorias.length} categoria(s), ${state.transacoes.length.toLocaleString("pt-BR")} lançamento(s) e a fila de sincronização (${fila.toLocaleString("pt-BR")} pedido(s)${pausados?", "+pausados.toLocaleString("pt-BR")+" pausado(s)/órfão(s)":""}).</p>
+  <div class="aviso">✅ <strong>Não apaga o servidor</strong> e <strong>não apaga outros aparelhos</strong>. Perfis que já estão na sua conta voltam ao sincronizar. O que só existe aqui — inclusive lançamento ainda não enviado e fila órfã — sai deste aparelho; por isso o backup é obrigatório.</div>
+  <p class="muted">${u?`O login atual (<strong style="color:#fff">${esc(u.email||"")}</strong>) e um convite pendente são mantidos para baixar de novo o que está no servidor. Se esta não é a conta certa, cancele, saia da conta e entre com a certa antes de limpar.`:"Sem login, depois da limpeza o app volta ao primeiro uso neste aparelho."}</p>
+  <button class="btn sec" onclick="syncBaixarBackupLimpeza()">⬇️ 1. Baixar backup completo (obrigatório)</button>
+  ${syncBackupLimpezaBaixado?'<p style="color:var(--accent2);font-weight:700">✅ Backup baixado nesta sessão. Confira se o arquivo foi salvo.</p>':'<p class="muted">O botão de limpar só libera depois de baixar o backup.</p>'}
+  <label style="margin-top:12px">2. Para confirmar, digite LIMPAR<input id="limpar-aparelho-confirma" placeholder="LIMPAR" autocomplete="off" oninput="document.getElementById('limpar-aparelho-btn').disabled=!(syncBackupLimpezaBaixado&&this.value.trim()==='LIMPAR')"></label>
+  <button class="btn danger" id="limpar-aparelho-btn" ${syncBackupLimpezaBaixado?"":"disabled style=\"opacity:.45\""} onclick="executarLimparAparelho()">🧹 Limpar este aparelho/app</button>
   <button class="btn sec" onclick="fecharModal()">Cancelar — manter meus dados</button>`);
 }
-function executarExclusaoDados(){
-  if(val("excl-confirma").trim()!=="EXCLUIR")
-    return alert("Digite EXCLUIR para confirmar. Nada foi apagado.");
+async function executarLimparAparelho(){
+  const campo=document.getElementById("limpar-aparelho-confirma");
+  if(!syncBackupLimpezaBaixado)return alert("Baixe o backup completo primeiro. Nada foi limpo.");
+  if(!campo||campo.value.trim()!=="LIMPAR")return alert("Digite LIMPAR para confirmar. Nada foi limpo.");
+  const s0=syncEstado();
+  const sessao=s0.sessao,usuario=s0.usuario,convite=s0.convitePendente;
+  const plano=state.plano,termos=state.termosAceitosEm;
   try{localStorage.removeItem(KEY);localStorage.removeItem(UI_KEY);}catch(e){}
   state=estadoVazio();
+  state.plano=plano;if(termos)state.termosAceitosEm=termos;
+  state.onboardingPendente=!usuario;
+  const s=syncEstado();
+  s.sessao=sessao;s.usuario=usuario;s.convitePendente=convite;
+  s.fila=[];s.excluidos=[];s.ultimoPull=null;s.ultimoPullPorConta={};
+  s.reparoPullPorConta={};s.bloqueiosPerfil={};delete s.proximaTentativaSync;
+  delete s.ultimoErro;delete s.conferenciaContagem;delete s.ultimaLimpezaFila;
+  if(usuario&&usuario.id){
+    s.contaDonaLocal={id:usuario.id,email:usuario.email||""};
+    s.migracaoConfirmadaPara=usuario.id;s.migracaoConfirmada=true;
+    s.migracaoPendente=false;s.trocaContaPendente=null;
+  }
   relFiltro=null;busca="";filtroStatus="todos";abaTx="despesas";cartaoMesSel=null;
   mesAtual=hojeISO().slice(0,7);agruparTx="cronologico";gruposAbertos.clear();uiScrollRestaurar=0;
-  salvar();fecharModal();ir("onboarding");
-  alert("✅ Dados locais excluídos. O app voltou ao primeiro uso.");
+  syncSnapshot=syncFoto();salvar();fecharModal();
+  // Cache do PWA também sai; o service worker baixa a versão atual de novo.
+  try{
+    if(window.caches){
+      // Não travar a limpeza se o cache do navegador demorar a responder.
+      await Promise.race([
+        (async()=>{const nomes=await caches.keys();
+          await Promise.all(nomes.map(n=>caches.delete(n)));})(),
+        new Promise(r=>setTimeout(r,1500))
+      ]);
+    }
+  }catch(e){}
+  view=usuario?"entrada":"onboarding";render();
+  alert("✅ Este aparelho foi limpo. Nada foi apagado do servidor nem de outros aparelhos."+
+    (usuario?" Agora o app baixa de novo o que está na sua conta.":""));
+  if(usuario&&syncPodeSincronizar()){await syncAgora({manual:true});render();}
 }
+function formExcluirDados(){formLimparAparelho();}
 
 
 /* ---------- Sincronização offline-first (DESLIGADA) ----------
@@ -1993,8 +2048,10 @@ function syncEntidadeElegivel(colecao,e){
   if(!e||e.exemplo)return false;
   if(colecao==="perfis")return syncPerfilReal(e)&&ehDonoPerfil(e);
   const pf=syncPerfilPorId(e.perfilId);
-  if(pf&&!podeEditarPerfil(pf))return false; // leitor não enfileira edição
-  return !pf||syncPerfilReal(pf); // órfão entra e é nomeado, nunca some
+  if(!pf)return false; // órfão sem perfil: não cria fila inútil; diagnóstico/limpeza nomeia
+  if(perfilArquivado(pf))return false; // desativado não envia dados; só o perfil arquivado sincroniza
+  if(!podeEditarPerfil(pf))return false; // leitor/sem acesso não enfileira edição
+  return syncPerfilReal(pf);
 }
 function syncPurgarFilaExemplo(){
   const s=syncEstado(),antes=s.fila.length;
@@ -2020,6 +2077,165 @@ function syncNomePerfil(id){
   const pf=syncPerfilPorId(id);
   return pf?(pf.nome||pf.id):"perfil removido neste aparelho";
 }
+/* Fila órfã/bloqueada (captura PC 27/12/2026): servidor 2 perfis/0 contas/
+   0 cartões/112 categorias/0 lançamentos × aparelho 2/7/5/169/2.245,
+   fila 2.315, contas HTTP 408 + 403 RLS. Conta: 1 perfil + 57 categorias
+   + 7 contas + 5 cartões + 2.245 lançamentos = 2.315. Ou seja, quase tudo
+   é de um perfil que o servidor não aceita nesta conta (cópia desativada/
+   sem acesso), não erro de cada lançamento. Reenviar a cada minuto só
+   gera 408/403. Correção: quarentena por perfil, diagnóstico nomeado,
+   backoff no 408 e limpeza segura só da fila (dados locais ficam). */
+let syncBackupLimpezaBaixado=false;
+function syncBaixarBackupLimpeza(){
+  exportarBackup();syncBackupLimpezaBaixado=true;
+  if(document.getElementById("limpar-aparelho-confirma"))formLimparAparelho();
+  else render();
+  mostrarToast("Backup baixado. Guarde o arquivo antes de limpar.");
+}
+function syncPerfilIdFila(f){
+  const e=(state[f.colecao]||[]).find(x=>x.id===f.id);
+  return f.colecao==="perfis"?f.id:((e&&e.perfilId)||f.perfilId||null);
+}
+function syncMotivoBloqueioFila(f){
+  const s=syncEstado(),pid=syncPerfilIdFila(f),pf=syncPerfilPorId(pid);
+  if(f.bloqueado)return f.bloqueioMotivo||"envio pausado neste aparelho";
+  if(f.contaId&&s.usuario&&f.contaId!==s.usuario.id)return "fila de outra conta";
+  if(!pf)return f.op==="delete"?"exclusão de perfil que não existe neste aparelho":"registro sem perfil neste aparelho";
+  if(perfilArquivado(pf)&&f.colecao!=="perfis")return "perfil arquivado/desativado";
+  const papel=papelNoPerfil(pf);
+  if(f.colecao==="perfis"&&papel==="dono")return ""; // metadado do arquivamento ainda sincroniza uma vez
+  if(papel==="sem-acesso")return "sem acesso conferido a este perfil";
+  if(papel==="leitor")return "você é leitor neste perfil";
+  const reg=s.bloqueiosPerfil&&pid?s.bloqueiosPerfil[pid]:null;
+  if(reg&&(!reg.contaId||!s.usuario||reg.contaId===s.usuario.id))return reg.motivo||"servidor recusou este perfil";
+  return "";
+}
+function syncFilaItemBloqueado(f){return !!syncMotivoBloqueioFila(f);}
+function syncFilaAtiva(){return syncEstado().fila.filter(f=>!syncFilaItemBloqueado(f));}
+function syncFilaPausada(){return syncEstado().fila.filter(f=>syncFilaItemBloqueado(f));}
+function syncQuarentenaFila(perfilId,motivo,opcoes){
+  const s=syncEstado();let qtd=0;
+  if(!s.bloqueiosPerfil||typeof s.bloqueiosPerfil!=="object")s.bloqueiosPerfil={};
+  if(perfilId)s.bloqueiosPerfil[perfilId]={motivo,em:new Date().toISOString(),
+    contaId:(s.usuario&&s.usuario.id)||null};
+  s.fila.forEach(f=>{
+    if(syncPerfilIdFila(f)!==perfilId)return;
+    if(opcoes&&opcoes.excetoPerfil&&f.colecao==="perfis")return;
+    if(!f.bloqueado)qtd++;
+    f.bloqueado=true;f.bloqueioMotivo=motivo;f.bloqueadoEm=new Date().toISOString();
+  });
+  return qtd;
+}
+function syncQuarentenaAutomatica(){
+  // Na abertura/antes do push: arquivado, sem acesso, leitor e órfão
+  // saem do circuito automático. Nada é apagado; Conta mostra o motivo.
+  const grupos={};
+  syncEstado().fila.forEach(f=>{
+    const motivo=syncMotivoBloqueioFila(f);
+    if(!motivo||f.bloqueado)return;
+    const pid=syncPerfilIdFila(f)||"sem-perfil";
+    grupos[pid]=motivo;
+  });
+  Object.entries(grupos).forEach(([pid,motivo])=>{
+    if(pid==="sem-perfil"){
+      syncEstado().fila.forEach(f=>{
+        if(!syncPerfilIdFila(f)&&syncMotivoBloqueioFila(f)){
+          f.bloqueado=true;f.bloqueioMotivo=motivo;f.bloqueadoEm=new Date().toISOString();
+        }
+      });
+    }else syncQuarentenaFila(pid,motivo,{excetoPerfil:true});
+  });
+}
+function syncLiberarBloqueioPerfil(perfilId){
+  const s=syncEstado();
+  if(s.bloqueiosPerfil)delete s.bloqueiosPerfil[perfilId];
+  let qtd=0;
+  s.fila.forEach(f=>{
+    if(syncPerfilIdFila(f)===perfilId&&f.bloqueado){
+      delete f.bloqueado;delete f.bloqueioMotivo;delete f.bloqueadoEm;qtd++;
+    }
+  });
+  return qtd;
+}
+function syncDiagnosticoFila(){
+  const grupos=new Map();
+  syncEstado().fila.forEach(f=>{
+    const pid=syncPerfilIdFila(f)||"sem-perfil",pf=syncPerfilPorId(pid);
+    if(!grupos.has(pid))grupos.set(pid,{perfilId:pid,perfil:pf?pf.nome:"Perfil removido/sem perfil",
+      codigo:pf?codigoPerfil(pf):"—",arquivado:!!(pf&&perfilArquivado(pf)),
+      papel:pf?papelNoPerfil(pf):"sem-acesso",qtd:0,pausados:0,colecoes:{},motivos:new Set(),erros:new Set()});
+    const g=grupos.get(pid);g.qtd++;g.colecoes[f.colecao]=(g.colecoes[f.colecao]||0)+1;
+    const motivo=syncMotivoBloqueioFila(f);
+    if(motivo){g.pausados++;g.motivos.add(motivo);}
+    if(f.erro)g.erros.add(f.erro);
+  });
+  return [...grupos.values()].sort((a,b)=>b.qtd-a.qtd);
+}
+function syncFilaDiagnosticoHTML(){
+  const grupos=syncDiagnosticoFila();
+  if(!grupos.length)return "";
+  const nomes={perfis:"perfil(is)",contas:"conta(s)",cartoes:"cartão(ões)",categorias:"categoria(s)",
+    transacoes:"lançamento(s)",orcamentos:"orçamento(s)",metas:"meta(s)"};
+  return `<div style="margin-top:12px"><strong>🧭 Diagnóstico da fila</strong>
+  <p class="muted" style="margin-top:6px">Item pausado não é reenviado sozinho. Limpar a fila <strong>não apaga os dados deste aparelho nem o servidor</strong> — só remove o pedido de envio guardado aqui.</p>
+  ${grupos.map(g=>{
+    const detalhe=Object.entries(g.colecoes).map(([c,q])=>q.toLocaleString("pt-BR")+" "+nomes[c]).join(", ");
+    const motivo=[...g.motivos].join("; ");
+    return `<div class="card" style="margin:8px 0;padding:12px">
+    <strong>${esc(g.perfil)}</strong> <span class="muted">código ${esc(g.codigo)} • ${g.arquivado?"arquivado/desativado • ":""}papel: ${esc(g.papel)}</span>
+    <p class="muted" style="margin:6px 0"><strong>${g.qtd.toLocaleString("pt-BR")} item(ns)</strong> (${esc(detalhe)})${g.pausados?` • <strong>${g.pausados.toLocaleString("pt-BR")} pausado(s)</strong>`:""}${motivo?`<br>Motivo: ${esc(motivo)}`:""}${g.erros.size?`<br>Último erro: ${esc([...g.erros][0])}`:""}</p>
+    <div class="convite-acoes">
+      ${g.pausados?`<button class="btn sec" onclick="syncRetomarFilaPerfil('${g.perfilId}')">↩ Tentar de novo</button>`
+        :`<button class="btn sec" onclick="syncPausarFilaPerfil('${g.perfilId}')">⏸️ Pausar envios deste perfil</button>`}
+      <button class="btn sec" onclick="syncBaixarBackupLimpeza()">⬇️ Baixar backup</button>
+      <button class="btn danger" onclick="syncLimparFilaPerfil('${g.perfilId}')">🧹 Limpar fila deste perfil</button>
+    </div></div>`;
+  }).join("")}</div>`;
+}
+function syncPausarFilaPerfil(perfilId){
+  const qtd=syncQuarentenaFila(perfilId==="sem-perfil"?null:perfilId,"pausado manualmente neste aparelho");
+  salvar();render();mostrarToast(qtd+" envio(s) pausado(s). Nada foi apagado.");
+}
+async function syncRetomarFilaPerfil(perfilId){
+  if(perfilId==="sem-perfil"){
+    syncEstado().fila.forEach(f=>{if(!syncPerfilIdFila(f)){delete f.bloqueado;delete f.bloqueioMotivo;delete f.bloqueadoEm;}});
+  }else syncLiberarBloqueioPerfil(perfilId);
+  delete syncEstado().proximaTentativaSync;salvar();render();
+  await syncAgora({manual:true});render();
+}
+function syncLimparFilaPerfil(perfilId){
+  const grupo=syncDiagnosticoFila().find(g=>g.perfilId===perfilId);
+  if(!grupo)return;
+  if(!syncBackupLimpezaBaixado)
+    return alert("Baixe o backup completo primeiro. A limpeza é só da fila, mas o backup é obrigatório por segurança.");
+  const dig=prompt("Limpar "+grupo.qtd.toLocaleString("pt-BR")+" item(ns) da fila de “"+grupo.perfil+"”?\n\n"+
+    "Isso NÃO apaga perfis, contas, lançamentos deste aparelho, nada do servidor e nada de outros aparelhos. "+
+    "Só remove pedidos de envio que estão travados aqui. Se depois o acesso for liberado, use “Recolocar na fila” na tela Conta.\n\nDigite LIMPAR para confirmar:");
+  if(dig!=="LIMPAR"){alert("Nada foi limpo.");return;}
+  const s=syncEstado(),antes=s.fila.length;
+  s.fila=s.fila.filter(f=>(syncPerfilIdFila(f)||"sem-perfil")!==perfilId);
+  if(s.bloqueiosPerfil)delete s.bloqueiosPerfil[perfilId];
+  s.ultimaLimpezaFila={perfilId,perfil:grupo.perfil,qtd:antes-s.fila.length,em:new Date().toISOString()};
+  syncSnapshot=syncFoto();salvar();render();
+  mostrarToast("Fila limpa: "+(antes-s.fila.length)+" pedido(s) removido(s). Dados mantidos.");
+}
+function syncRecolocarFilaPerfil(perfilId){
+  const pf=syncPerfilPorId(perfilId);
+  if(!pf)return alert("Perfil não existe neste aparelho.");
+  if(perfilArquivado(pf))return alert("Restaure o perfil antes de recolocar os dados na fila.");
+  if(!podeEditarPerfil(pf))return alert("Sem acesso de edição a este perfil — aceite o convite ou peça acesso ao dono antes de reenviar.");
+  syncLiberarBloqueioPerfil(perfilId);
+  let qtd=0;
+  Object.keys(COLECOES_SYNC).forEach(c=>(state[c]||[])
+    .filter(e=>!e.exemplo&&(c==="perfis"?e.id===perfilId:e.perfilId===perfilId))
+    .forEach(e=>{syncEnfileirar(c,e.id,"upsert",perfilId);qtd++;}));
+  salvar();render();mostrarToast(qtd+" item(ns) recolocado(s) na fila.");
+}
+function syncFilaLimpaHTML(){
+  const l=syncEstado().ultimaLimpezaFila;
+  if(!l||!syncPerfilPorId(l.perfilId))return "";
+  return `<p class="muted" style="margin-top:8px">🧹 Última limpeza de fila: ${esc(l.perfil)} (${l.qtd} pedido(s)). Os dados continuam neste aparelho. <button style="text-decoration:underline;font-weight:700" onclick="syncRecolocarFilaPerfil('${l.perfilId}')">Recolocar na fila</button></p>`;
+}
 let syncSnapshot=null;
 function syncFoto(){
   const foto={};
@@ -2032,7 +2248,11 @@ function syncFoto(){
 function syncEnfileirar(colecao,id,op,perfilId){
   const s=syncEstado();
   s.fila=s.fila.filter(f=>!(f.colecao===colecao&&f.id===id));
-  s.fila.push({colecao,id,op,perfilId:perfilId||null,contaId:(s.contaDonaLocal&&s.contaDonaLocal.id)||(s.usuario&&s.usuario.id)||null,em:new Date().toISOString(),tentativas:0});
+  const pid=colecao==="perfis"?id:(perfilId||null);
+  const reg=pid&&s.bloqueiosPerfil?s.bloqueiosPerfil[pid]:null;
+  const item={colecao,id,op,perfilId:perfilId||null,contaId:(s.contaDonaLocal&&s.contaDonaLocal.id)||(s.usuario&&s.usuario.id)||null,em:new Date().toISOString(),tentativas:0};
+  if(reg&&colecao!=="perfis"){item.bloqueado=true;item.bloqueioMotivo=reg.motivo;item.bloqueadoEm=reg.em;}
+  s.fila.push(item);
 }
 function syncObservar(){
   // Chamado por salvar() só com a flag ligada: diff contra a foto anterior.
@@ -2322,6 +2542,7 @@ function syncPrepararAbertura(){
     const contaOk=!s.trocaContaPendente&&(!s.contaDonaLocal||!s.usuario||
       s.contaDonaLocal.id===s.usuario.id);
     const r=syncRemapearCategoriasOrfas(new Set(),{somenteDiagnostico:!contaOk});
+    syncQuarentenaAutomatica();
     salvar();
     return r;
   }catch(e){
@@ -2457,13 +2678,15 @@ async function syncGarantirPerfisEMembro(){
       const linhas=await resp.json();
       if(!Array.isArray(linhas)||!linhas.length){
         pf.papelAtual="sem-acesso";
+        syncQuarentenaFila(pf.id,"sem acesso conferido a este perfil",{excetoPerfil:true});
         falhas.push({perfil:pf.nome||pf.id,etapa:"acesso",status:403,
           detalhe:"seu acesso a este perfil foi removido pelo dono"});
         continue;
       }
       pf.papelAtual=linhas[0].papel;pf.compartilhado=pf.papelAtual!=="dono";
       if(!pf.compartilhado)delete pf.compartilhado;
-      if(["dono","editor"].includes(pf.papelAtual))ok.add(pf.id);
+      if(["dono","editor"].includes(pf.papelAtual)){ok.add(pf.id);
+        if(!perfilArquivado(pf))syncLiberarBloqueioPerfil(pf.id);}
       continue;
     }
     if(!pf.donoId){
@@ -2473,6 +2696,7 @@ async function syncGarantirPerfisEMembro(){
       // servidor mostrar o papel real ou o convite ser aceito.
       if(!pf.origemLocal){
         pf.papelAtual="sem-acesso";
+        syncQuarentenaFila(pf.id,"sem acesso conferido a este perfil",{excetoPerfil:true});
         falhas.push({perfil:pf.nome||pf.id,etapa:"dono a conferir",status:403,
           detalhe:"perfil sem dono conferido neste aparelho — não foi assumido como seu; aceite o convite ou entre com a conta dona"});
         continue;
@@ -2487,11 +2711,13 @@ async function syncGarantirPerfisEMembro(){
     const erroMembro=await tentarMembro(pf);
     if(erroMembro){
       const e=erroPerfil||erroMembro;
+      if(e.status===403)syncQuarentenaFila(pf.id,"servidor recusou este perfil (403 RLS)");
       falhas.push({perfil:pf.nome||pf.id,etapa:erroPerfil?"perfil/membro":"membro",
         status:e.status,detalhe:e.detalhe});
       continue;
     }
     pf.papelAtual="dono";ok.add(pf.id);
+    if(!perfilArquivado(pf))syncLiberarBloqueioPerfil(pf.id);
   }
   syncPerfisOk=ok;
   return {ok,falhas};
@@ -2518,7 +2744,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v31-20261227";
+const APP_VERSAO="financas-v32-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -2546,7 +2772,7 @@ async function syncPushColecao(colecao,falhas,aguardando){
     const e=(state[colecao]||[]).find(x=>x.id===f.id);
     return colecao==="perfis"?f.id:((e&&e.perfilId)||f.perfilId);
   };
-  const liberado=f=>!!syncPerfisOk&&syncPerfisOk.has(perfilDoItem(f));
+  const liberado=f=>!!syncPerfisOk&&syncPerfisOk.has(perfilDoItem(f))&&!syncFilaItemBloqueado(f);
   // v19: exclusão (tombstone) cujo perfil E registro já não existem
   // neste aparelho não pode esperar o perfil confirmar — ele nunca
   // confirma. Ela vai ao servidor pelo código do registro: a trava do
@@ -2590,6 +2816,12 @@ async function syncPushColecao(colecao,falhas,aguardando){
       lote.forEach(f=>{f.tentativas=(f.tentativas||0)+1;f.erro="HTTP "+resp.status+" "+detalhe;});
       falhas.push({colecao,status:resp.status,qtd:lote.length,
         detalhe:"exclusão recusada ("+lote.length+" item(ns)): "+detalhe});
+      if(resp.status===403)[...new Set(lote.map(f=>perfilDoItem(f)).filter(Boolean))]
+        .forEach(pid=>syncQuarentenaFila(pid,"servidor recusou este perfil (403 RLS)"));
+      if(resp.status===408||resp.status===429||resp.status>=500){
+        s.proximaTentativaSync=new Date(Date.now()+(resp.status>=500?5:15)*60000).toISOString();
+        return enviados; // backoff: não martelar o servidor com a fila inteira
+      }
       continue;
     }
     let voltaram=[];
@@ -2640,17 +2872,36 @@ async function syncPushColecao(colecao,falhas,aguardando){
   // Item cuja entidade sumiu localmente sai da fila (nada a enviar).
   const vivos=new Set(pares.map(x=>x.f.id));
   s.fila=s.fila.filter(f=>!(f.colecao===colecao&&f.op!=="delete"&&liberado(f)&&!vivos.has(f.id)));
-  for(let i=0;i<pares.length;i+=SYNC_LOTE){
-    const lote=pares.slice(i,i+SYNC_LOTE);
+  // Lotes separados por perfil: 403 de uma cópia sem acesso não bloqueia
+  // nem mistura com o perfil compartilhado que está certo.
+  const paresPorPerfil=new Map();
+  pares.forEach(x=>{
+    const pid=perfilDoItem(x.f)||"sem-perfil";
+    if(!paresPorPerfil.has(pid))paresPorPerfil.set(pid,[]);
+    paresPorPerfil.get(pid).push(x);
+  });
+  for(const [pid,paresPerfil] of paresPorPerfil){
+   for(let i=0;i<paresPerfil.length;i+=SYNC_LOTE){
+    const lote=paresPerfil.slice(i,i+SYNC_LOTE);
     const erro=await syncEnviarLinhas(COLECOES_SYNC[colecao].tabela,lote.map(x=>x.linha));
     if(!erro){
       const ids=new Set(lote.map(x=>x.f.id));
       s.fila=s.fila.filter(f=>!(f.colecao===colecao&&ids.has(f.id)));
       enviados+=lote.length;continue;
     }
+    lote.forEach(x=>{x.f.tentativas=(x.f.tentativas||0)+1;
+      x.f.erro="HTTP "+erro.status+" "+erro.detalhe;});
+    if(erro.status===408||erro.status===429||erro.status>=500){
+      falhas.push({colecao,perfilId:pid,status:erro.status,detalhe:erro.detalhe,qtd:lote.length});
+      s.proximaTentativaSync=new Date(Date.now()+(erro.status>=500?5:15)*60000).toISOString();
+      return enviados; // timeout/rate-limit: para a rodada, fila preservada
+    }
     if(erro.status===401||erro.status===403){
-      // Erro sistêmico (sessão/RLS): não adianta linha a linha.
-      falhas.push({colecao,status:erro.status,detalhe:erro.detalhe,qtd:lote.length});
+      // 403 RLS é permanente para este perfil/conta: quarentena, sem
+      // reenvio automático. Outros perfis continuam na mesma rodada.
+      falhas.push({colecao,perfilId:pid,status:erro.status,detalhe:erro.detalhe,qtd:lote.length});
+      if(erro.status===403&&pid!=="sem-perfil")
+        syncQuarentenaFila(pid,"servidor recusou este perfil (403 RLS)");
       break;
     }
     // Erro de dado (ex.: valor=0): isola a linha ruim, o resto sobe.
@@ -2660,6 +2911,7 @@ async function syncPushColecao(colecao,falhas,aguardando){
       else{x.f.tentativas=(x.f.tentativas||0)+1;x.f.erro="HTTP "+e1.status+" "+e1.detalhe;
         falhas.push({colecao,id:x.f.id,status:e1.status,detalhe:e1.detalhe});}
     }
+   }
   }
   return enviados;
 }
@@ -2669,13 +2921,16 @@ async function syncPush(){
   await syncRenovarSessao(false);
   const gm=await syncGarantirPerfisEMembro();
   gm.falhas.forEach(f=>falhas.push({colecao:"membro:"+f.perfil,status:f.status,detalhe:f.etapa+" "+f.detalhe}));
-  if(!gm.ok.size&&gm.falhas.length)throw new Error("membro do perfil ("+gm.falhas.length+") — "+gm.falhas[0].perfil+": HTTP "+gm.falhas[0].status+" "+gm.falhas[0].detalhe);
+  syncQuarentenaAutomatica();
+  // Sem perfil liberado e fila só pausada: não é erro novo a cada minuto;
+  // o diagnóstico nomeado fica na tela Conta e o pull ainda pode rodar.
   // Categorias-semente órfãs vão para o perfil real inequívoco (v16)
   // antes do push, para subirem na mesma rodada sem duplicar.
   syncRemapearCategoriasOrfas(gm.ok);
   enviados+=await syncPushColecao("perfis",falhas,aguardando);
   for(const colecao of Object.keys(COLECOES_SYNC)){
     if(colecao==="perfis")continue;
+    if(s.proximaTentativaSync&&new Date(s.proximaTentativaSync)>new Date())break;
     enviados+=await syncPushColecao(colecao,falhas,aguardando);
   }
   syncSnapshot=syncFoto();salvar();
@@ -2776,18 +3031,24 @@ function syncContagemHTML(){
       </tr>`).join("")}
     </table>
     ${divergentes.length
-      ?`<p class="muted" style="margin-top:8px">⚠️ Há diferença de contagem. ${c.fila?`Há ${c.fila} item(ns) na fila para subir — sincronize e confira de novo.`:"Use “Baixar tudo de novo (reparo)” para trazer o que faltar; se o aparelho tiver mais, sincronize para subir."}</p>`
+      ?`<p class="muted" style="margin-top:8px">⚠️ Há diferença de contagem. ${syncFilaPausada().length?`Há ${syncFilaPausada().length} item(ns) pausado(s) de perfil arquivado/sem acesso: eles não sobem sozinhos e explicam o aparelho ter mais que o servidor — veja o diagnóstico da fila abaixo.`:"Use “Baixar tudo de novo (reparo)” para trazer o que faltar; se o aparelho tiver mais, sincronize para subir."}</p>`
       :`<p class="muted" style="margin-top:8px">✅ Contagens iguais: este aparelho tem tudo o que está no servidor para a sua conta.</p>`}
   </div>`;
 }
 let syncEmAndamento=null;
 let syncConferindoAuto=false;
-function syncAgora(){
+function syncAgora(opcoes){
   if(!SYNC_ATIVO)return Promise.resolve({ok:false,motivo:"desligado"});
   if(syncEmAndamento)return syncEmAndamento;
   syncEmAndamento=(async()=>{
     const s=syncEstado();
     s.ultimaTentativaSync=new Date().toISOString();
+    if(!(opcoes&&opcoes.manual)&&s.proximaTentativaSync&&
+       new Date(s.proximaTentativaSync)>new Date()){
+      return {ok:false,motivo:"aguardando-retry",fila:s.fila.length,
+        filaAtiva:syncFilaAtiva().length,filaPausada:syncFilaPausada().length};
+    }
+    if(opcoes&&opcoes.manual)delete s.proximaTentativaSync;
     if(!syncPodeSincronizar()){
       syncRegistrarErro(s.trocaContaPendente
         ?"Sincronização pausada: os dados deste aparelho são de outra conta ("+
@@ -2831,12 +3092,12 @@ function syncAgora(){
           " ("+g.colecao+")").join("; "));
       }
       syncRegistrarErro(partes.length?partes.join(" • "):null);
-      if(!s.fila.length)s.ultimaSync=new Date().toISOString();
+      if(!syncFilaAtiva().length)s.ultimaSync=new Date().toISOString();
       salvar();render();
       // Contador automático ao fim da sincronização (fila vazia): se o
       // servidor tiver mais que o aparelho, o reparo roda sozinho e
       // reconfere — divergência não depende de botão manual.
-      if(!s.fila.length&&!syncConferindoAuto){
+      if(!syncFilaAtiva().length&&!syncConferindoAuto){
         syncConferindoAuto=true;
         try{
           await syncConferirContagem();
@@ -2850,8 +3111,12 @@ function syncAgora(){
         }catch(e){console.warn("Conferência automática:",e.message);}
         finally{syncConferindoAuto=false;}
       }
-      return {ok:!partes.length&&!s.fila.length,enviados:push.enviados,
-        falhas:push.falhas,aguardando:push.aguardando||[],fila:s.fila.length};
+      const pausados=syncFilaPausada().length;
+      if(pausados&&!partes.length)partes.push(pausados+" envio(s) pausado(s) de perfil arquivado/sem acesso — veja o diagnóstico da fila em Conta e sincronização");
+      syncRegistrarErro(partes.length?partes.join(" • "):null);
+      return {ok:!partes.length&&!syncFilaAtiva().length,enviados:push.enviados,
+        falhas:push.falhas,aguardando:push.aguardando||[],fila:s.fila.length,
+        filaAtiva:syncFilaAtiva().length,filaPausada:pausados};
     }catch(e){
       syncRegistrarErro(e.message);salvar();render();
       console.warn("Sincronização pendente (fila preservada):",e.message);
@@ -2952,7 +3217,7 @@ if(typeof window!=="undefined"){
   });
   setInterval(()=>{
     const s=syncEstado();
-    if(SYNC_ATIVO&&navigator.onLine&&syncPodeSincronizar()&&s.fila.length)syncAgora();
+    if(SYNC_ATIVO&&navigator.onLine&&syncPodeSincronizar()&&syncFilaAtiva().length)syncAgora();
   },60000);
 }
 
@@ -3069,15 +3334,18 @@ function viewEntrada(){
     corpo=`<div class="card">
       <strong>✅ Conta conectada${usuario&&usuario.email?" — "+esc(usuario.email):""}</strong>
       <p class="muted" style="margin-top:8px">Seus perfis neste aparelho sobem para a sua conta e passam a sincronizar com seus outros aparelhos e com as pessoas convidadas.</p>
-      ${fila?`<p style="margin-top:10px">⏳ <strong>${fila} pendente${fila===1?"":"s"} ainda não sincronizado${fila===1?"":"s"}${filaResumo?" ("+esc(filaResumo)+")":""}.</strong>${syncEstado().sincronizando?`<br><span class="muted">Sincronizando agora…</span>`:""}${syncEstado().ultimoErro?`<br><span class="muted">Último erro: ${esc(syncEstado().ultimoErro)}${syncEstado().ultimoErroVersao?" ("+esc(syncEstado().ultimoErroVersao)+")":""}</span>`:""}${syncDiagnosticoOrfasHTML()}</p>`:`<p style="margin-top:10px">☁️ Sincronizado • fila vazia</p>`}
+      ${fila?`<p style="margin-top:10px">⏳ <strong>${fila} pendente${fila===1?"":"s"} ainda não sincronizado${fila===1?"":"s"}${filaResumo?" ("+esc(filaResumo)+")":""}${syncFilaPausada().length?" — "+syncFilaPausada().length+" pausado(s), sem reenvio automático":""}.</strong>${syncEstado().sincronizando?`<br><span class="muted">Sincronizando agora…</span>`:""}${syncEstado().ultimoErro?`<br><span class="muted">Último erro: ${esc(syncEstado().ultimoErro)}${syncEstado().ultimoErroVersao?" ("+esc(syncEstado().ultimoErroVersao)+")":""}</span>`:""}${syncDiagnosticoOrfasHTML()}</p>`:`<p style="margin-top:10px">☁️ Sincronizado • fila vazia</p>`}
       ${syncEstado().trocaContaPendente?`<button class="btn" onclick="entradaTrocaManter()">Manter neste aparelho, sem enviar (recomendado)</button>
       <button class="btn sec" onclick="entradaTrocaEnviar()">Enviar estes dados para esta conta</button>
       <button class="btn sec" onclick="entradaTrocaApagar()">Apagar deste aparelho e baixar os desta conta</button>`
-      :syncEstado().migracaoPendente?`<button class="btn" onclick="entradaConfirmarMigracao()">Confirmar migração e sincronizar</button>`:`<button class="btn sec" onclick="syncAgora().then(render)">Sincronizar agora</button>
+      :syncEstado().migracaoPendente?`<button class="btn" onclick="entradaConfirmarMigracao()">Confirmar migração e sincronizar</button>`:`<button class="btn sec" onclick="syncAgora({manual:true}).then(render)">Sincronizar agora</button>
       <button class="btn sec" onclick="syncConferirContagem()">🔢 Conferir contagem: servidor × aparelho</button>
       <button class="btn sec" onclick="syncReparoManual()">🩹 Baixar tudo de novo (reparo)</button>
       ${(()=>{const r=usuario&&syncEstado().reparoPullPorConta[usuario.id];return r?`<p class="muted" style="margin-top:8px;font-size:.85rem">🩹 Reparo de sincronização concluído neste aparelho em ${new Date(r.em).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}${r.aplicados!=null?` (${r.aplicados} registro(s) conferido(s)/atualizado(s))`:""}.</p>`:`<p style="margin-top:8px;font-size:.9rem">🩹 <strong>Reparo ainda não rodou neste aparelho.</strong> Toque em “Sincronizar agora” com internet: o app baixa tudo de novo e traz o que faltar. Se o saldo divergir em outro aparelho, o reparo precisa rodar <strong>naquele</strong> aparelho, com a versão nova aberta.</p>`;})()}
-      ${syncContagemHTML()}`}
+      ${syncContagemHTML()}
+      ${syncFilaDiagnosticoHTML()}${syncFilaLimpaHTML()}
+      <button class="btn danger" onclick="formLimparAparelho()">🧹 Limpar este aparelho/app</button>
+      <p class="muted" style="margin-top:6px;font-size:.85rem">Limpa dados e fila órfã só deste aparelho, com backup obrigatório. Não apaga o servidor nem outros aparelhos.</p>`}
       <button class="btn sec" onclick="entradaSair()">Sair da conta</button>
       <p class="muted" style="margin-top:10px;font-size:.85rem">Sair não apaga nada: os dados continuam neste aparelho e na sua conta.</p>
       <p class="muted" style="margin-top:4px;font-size:.75rem">Versão do app: ${APP_VERSAO}</p>
@@ -3689,6 +3957,10 @@ function exportarRelatorioPDF(){
 function render(manterFoco){
   const views={resumo:viewResumo,perfis:viewPerfis,contas:viewContas,transacoes:viewTransacoes,cartoes:viewCartoes,categorias:viewCategorias,graficos:viewGraficos,relatorios:viewRelatorios,orcamentos:viewOrcamentos,metas:viewMetas,mais:viewMais,config:viewConfig,planos:viewPlanos,importar:viewImportar,'importar-cadastros':viewImportarCadastros,onboarding:viewOnboarding,privacidade:viewPrivacidade,entrada:viewEntrada};
   if(state.onboardingPendente&&view!=="privacidade")view="onboarding";
+  // Sem perfil ativo (ex.: cópia desativada antes do convite): telas de
+  // lançamento/resumo não podem cair no perfil arquivado. Meus perfis é
+  // a tela de espera; conta, privacidade, planos e backup seguem livres.
+  if(!perfilAtivo()&&!["perfis","entrada","privacidade","onboarding","planos","mais"].includes(view))view="perfis";
   $app.innerHTML=(views[view]||viewResumo)();
   const semNav=view==="onboarding";
   document.getElementById("bottomnav").style.display=semNav?"none":"";
@@ -3771,7 +4043,7 @@ function apagarExemplos(){
   state.orcamentos=(state.orcamentos||[]).filter(o=>!o.exemplo&&!perfisEx.includes(o.perfilId));
   state.metas=(state.metas||[]).filter(m=>!m.exemplo&&!perfisEx.includes(m.perfilId));
   state.temExemplos=false;
-  if(!state.perfis.find(p=>p.id===state.activeProfileId))state.activeProfileId=state.perfis[0]?state.perfis[0].id:null;
+  if(!perfilAtivo()){const outro=state.perfis.find(p=>!perfilArquivado(p));state.activeProfileId=outro?outro.id:null;}
   salvar();ir(state.perfis.length?"resumo":"perfis");
 }
 /* ---------- Importação de extrato OFX / CSV ---------- */
@@ -5834,8 +6106,10 @@ async function sairPerfilCompartilhado(perfilId){
     });
     const s=syncEstado();
     s.fila=s.fila.filter(f=>f.perfilId!==perfilId&&f.id!==perfilId);
-    if(state.activeProfileId===perfilId)
-      state.activeProfileId=state.perfis[0]?state.perfis[0].id:null;
+    if(state.activeProfileId===perfilId){
+      const outro=state.perfis.find(p=>!perfilArquivado(p));
+      state.activeProfileId=outro?outro.id:null;
+    }
     syncSnapshot=syncFoto();salvar();fecharModal();view="perfis";render();
     mostrarToast("Você saiu do perfil compartilhado.");
   }catch(e){alert("Não foi possível sair: "+e.message);}
