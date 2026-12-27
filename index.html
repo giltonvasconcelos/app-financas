@@ -338,6 +338,10 @@ html.tema-areia .modal,html.tema-areia .gaveta,html.tema-areia .sidebar{backgrou
 html.tema-areia .status-chips button.ativo{background:#9a430c;border-color:#9a430c;color:#fff}
 html.contraste.tema-oceano,html.contraste.tema-violeta{--muted:#eef6fb}
 html.contraste.tema-areia{--muted:#3d2a1c}
+.instalar-pop{position:fixed;left:12px;right:12px;bottom:84px;z-index:90;background:var(--card,#1c2738);color:var(--text,#f2f6fb);border:1px solid var(--border,#334155);border-radius:18px;padding:14px;box-shadow:0 18px 45px rgba(0,0,0,.45);display:flex;gap:12px;align-items:flex-start}
+.instalar-pop img{width:52px;height:52px;border-radius:14px;flex:0 0 auto}.instalar-pop h3{margin:0 0 4px;font-size:1.05rem}.instalar-pop p{margin:0;color:var(--muted,#b8c4d4);line-height:1.35}
+.instalar-acoes{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.instalar-x{margin-left:auto;background:none;border:0;color:inherit;font-size:1.3rem;min-width:44px;min-height:44px}
+@media(min-width:900px){.instalar-pop{left:auto;right:24px;bottom:24px;width:390px}}
 </style>
 </head>
 <body>
@@ -1663,9 +1667,39 @@ async function syncConfirmarCodigoEmail(email,codigo){
   s.sessao={access_token:sessao.access_token,refresh_token:sessao.refresh_token,
     expiraEm:Date.now()+1000*(sessao.expires_in||3600)};
   if(sessao.user)s.usuario={id:sessao.user.id,email:sessao.user.email};
-  salvar();syncVerificarDono();
+  salvar();syncVerificarDono();instalarAposLogin();
   return {entrou:true};
 }
+
+/* Instalação após login: discreta, dispensável, sem repetir toda hora. */
+let instalarEvento=null;
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();instalarEvento=e;});
+window.addEventListener("appinstalled",()=>{try{localStorage.setItem("financasInstalado","1");}catch(e){} instalarFechar(false);});
+function instalarJa(){return matchMedia("(display-mode: standalone)").matches||navigator.standalone===true||localStorage.getItem("financasInstalado")==="1";}
+function instalarFechar(adiar){document.getElementById("instalar-pop")?.remove();
+ if(adiar)try{localStorage.setItem("financasInstalarDepois",String(Date.now()+14*864e5));}catch(e){}}
+function instalarMostrar(){
+ if(instalarJa()||document.getElementById("instalar-pop"))return;
+ if(innerWidth>900&&!instalarEvento)return; // pedido: celular; computador só se Chrome oferecer
+ try{if(Date.now()<+(localStorage.getItem("financasInstalarDepois")||0))return;}catch(e){}
+ const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+ const ajuda=ios?"Toque em Compartilhar e depois em “Adicionar à Tela de Início”."
+   :instalarEvento?"Acesso rápido na tela inicial, sem procurar o link."
+   :"No menu ⋮ do navegador, toque em “Instalar app” ou “Adicionar à tela inicial”.";
+ const d=document.createElement("section");d.id="instalar-pop";d.className="instalar-pop";
+ d.setAttribute("role","dialog");d.setAttribute("aria-label","Instalar o aplicativo");
+ d.innerHTML=`<img src="icons/icon.svg" alt=""><div><h3>Instalar o aplicativo no seu celular</h3><p>${ajuda}</p>
+ <div class="instalar-acoes">${instalarEvento?'<button class="btn primary" onclick="instalarAgora()">Instalar</button>':''}
+ <button class="btn" onclick="instalarFechar(true)">Agora não</button></div></div>
+ <button class="instalar-x" aria-label="Fechar" onclick="instalarFechar(true)">×</button>`;
+ document.body.appendChild(d);
+}
+async function instalarAgora(){if(!instalarEvento)return;instalarEvento.prompt();
+ const r=await instalarEvento.userChoice;instalarEvento=null;
+ if(r.outcome==="accepted"){try{localStorage.setItem("financasInstalado","1");}catch(e){}instalarFechar(false);}
+ else instalarFechar(true);}
+function instalarAposLogin(){setTimeout(instalarMostrar,900);}
+
 let syncErroRetorno="";
 function syncCapturarSessao(){
   // Volta do Google: retorno limpo ?retorno=google, tokens no # sem rota.
@@ -1683,7 +1717,7 @@ function syncCapturarSessao(){
     s.usuario={id:jwt.sub,email:jwt.email||""};}catch(e){}
   if(!s.migracaoConfirmada)s.migracaoPendente=true;
   history.replaceState(null,"",location.pathname);
-  salvar();
+  salvar();instalarAposLogin();
   return true;
 }
 if(typeof window!=="undefined"){
