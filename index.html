@@ -41,6 +41,28 @@ h1{font-size:1.6rem}h2{font-size:1.15rem;margin:18px 0 10px}
 .tx .desc{font-weight:700}
 .tx .sub{color:var(--muted);font-size:.82rem;margin-top:2px}
 .tx .valor{margin-left:auto;font-weight:700;white-space:nowrap}
+.tx{padding:8px 8px 8px 16px}
+.tx-main{display:flex;gap:12px;align-items:center;flex:1;min-width:0;text-align:left;padding:6px 0;color:inherit}
+.tx-info{min-width:0;flex:1;overflow-wrap:anywhere}
+.tx-acoes{flex:none;width:44px;min-height:52px;border-radius:12px;font-size:1.45rem;line-height:1;color:var(--muted)}
+.tx-acoes:active,.tx-acoes[aria-expanded="true"]{background:var(--card2);color:var(--text)}
+/* Menu de ações da transação (captura de Gilton, 27/12/2026): painel
+   flutuante à direita da linha, submenus abrindo dentro do painel para
+   não vazar no celular e caixa de Efetivada sempre visível. */
+.tx-menu{position:fixed;z-index:80;width:min(300px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:var(--card2);color:var(--text);border:1px solid rgba(140,170,200,.35);border-radius:18px;padding:10px;box-shadow:0 18px 44px rgba(0,0,0,.55)}
+.tx-menu>button,.tx-menu .submenu button{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:12px 14px;border-radius:12px;text-align:left;font-size:1.05rem;font-weight:600;color:inherit;overflow-wrap:anywhere}
+.tx-menu>button:active,.tx-menu .submenu button:active{background:var(--card)}
+.tx-menu button:disabled{opacity:.45;cursor:not-allowed}
+.tx-menu .seta{margin-left:auto;font-size:1.35rem;line-height:1;color:var(--muted);transition:transform .15s}
+.tx-menu button[aria-expanded="true"] .seta{transform:rotate(90deg)}
+.tx-menu .submenu{margin:2px 0 8px 14px;padding-left:8px;border-left:2px solid rgba(140,170,200,.35)}
+.tx-menu .submenu button{min-height:48px;font-size:1rem;color:var(--muted)}
+.tx-menu .caixa{margin-left:auto;flex:none;width:30px;height:30px;border:2px solid var(--muted);border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:900;color:#101828}
+.tx-menu.despesa .caixa.marcada{background:#f28b93;border-color:#f28b93}
+.tx-menu.receita .caixa.marcada{background:#7fe3c3;border-color:#7fe3c3}
+.tx-menu.transferencia .caixa.marcada{background:#9cc4ff;border-color:#9cc4ff}
+.tx-menu.pagamento_fatura .caixa.marcada{background:var(--accent2);border-color:var(--accent2)}
+html.fonte-muito-maior .tx-menu{width:min(340px,calc(100vw - 24px))}
 .pos{color:var(--green)}.neg{color:var(--red)}
 .check{width:34px;height:34px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-weight:800}
 .check.ok{background:#173d33;color:var(--green)}
@@ -291,7 +313,7 @@ html.tema-claro .bottomnav button:active{background:#d3e6dc}
 html.tema-claro .bottomnav button.ativo{color:#0b6e5f;background:rgba(11,122,107,.14)}
 html.tema-claro .btn.sec{color:#14231f}
 html.tema-claro .btn.danger{background:#f6d7da;color:#8f1d27}
-html.tema-claro .modal,html.tema-claro .gaveta,html.tema-claro .sidebar{background:#fff;color:#14231f}
+html.tema-claro .modal,html.tema-claro .gaveta,html.tema-claro .sidebar,html.tema-claro .tx-menu{background:#fff;color:#14231f}
 html.tema-claro .fab-menu{background:#fff;color:#14231f;box-shadow:0 12px 32px rgba(20,35,31,.25)}
 html.tema-claro .aviso,html.tema-claro .filtro-chip{background:#fdeed3;color:#6b4600}
 html.tema-claro .alerta-pend .btn{background:#f6d7da;color:#8f1d27}
@@ -334,7 +356,7 @@ html.tema-areia .bottomnav{border-top-color:#e3cdaa}
 html.tema-areia .bottomnav button{color:#5f4633}
 html.tema-areia .bottomnav button.ativo{color:#8a3b08;background:rgba(154,67,12,.14)}
 html.tema-areia .btn.sec{color:#33241a}
-html.tema-areia .modal,html.tema-areia .gaveta,html.tema-areia .sidebar{background:#fffdf8;color:#33241a}
+html.tema-areia .modal,html.tema-areia .gaveta,html.tema-areia .sidebar,html.tema-areia .tx-menu{background:#fffdf8;color:#33241a}
 html.tema-areia .status-chips button.ativo{background:#9a430c;border-color:#9a430c;color:#fff}
 html.contraste.tema-oceano,html.contraste.tema-violeta{--muted:#eef6fb}
 html.contraste.tema-areia{--muted:#3d2a1c}
@@ -740,13 +762,14 @@ function txHTML(t){
   const cls=t.tipo==="receita"?"pos":"neg";
   const onde=t.cartaoId?cartaoNome(t.cartaoId):contaNome(t.contaId)+(t.tipo==="transferencia"?" → "+contaNome(t.contaDestinoId):"");
   const data=new Date(t.data+"T12:00:00").toLocaleDateString("pt-BR",{day:"2-digit",month:"short"});
-  return `<button class="tx" onclick="editarTx('${t.id}')">
-    <span class="check ${t.pago?"ok":"pend"}" title="${t.pago?"Pago":"Pendente"}">${t.pago?"✓":"!"}</span>
-    <span><span class="desc">${esc(t.descricao)}</span>
+  return `<div class="tx"><button class="tx-main" onclick="editarTx('${t.id}')" aria-label="Editar ${esc(t.descricao)}">
+    <span class="check ${t.pago?"ok":"pend"}" title="${t.pago?"Efetivada":"Pendente"}">${t.pago?"✓":"!"}</span>
+    <span class="tx-info"><span class="desc">${esc(t.descricao)}</span>
     <span class="sub" style="display:block">${esc(onde)} • ${esc(t.criadoPor||"")} • ${data}${t.parcelaTotal?" • parcela "+t.parcelaNum+"/"+t.parcelaTotal:""}${t.anexoNome?" • 📎":""}</span>
     <span class="tag">${t.rateio?esc("Multicategorias: "+t.rateio.map(r=>catLabel(r.categoriaId)).join(" + ")):esc(catLabel(t.categoriaId))}</span>
     ${(t.tags||[]).map(tag=>`<span class="tag">#${esc(tag)}</span>`).join(" ")}</span>
-    <span class="valor ${cls}">${sinal} ${fmt(t.valor)}</span></button>`;
+    <span class="valor ${cls}">${sinal} ${fmt(t.valor)}</span></button>
+    <button class="tx-acoes" onclick="event.stopPropagation();abrirMenuTx('${t.id}',this)" aria-haspopup="menu" aria-expanded="false" aria-label="Ações de ${esc(t.descricao)}" title="Ações do lançamento">⋮</button></div>`;
 }
 function linhaSaldo(pid,mes){
   const {pontos}=saldoDiarioMes(pid,mes);
@@ -1970,7 +1993,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v19-20261227";
+const APP_VERSAO="financas-v20-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -2867,14 +2890,15 @@ function viewRelatorios(){
     const cls=t.tipo==="transferencia"?"":(t.tipo==="receita")!==(valor<0)?"pos":"neg";
     const onde=t.cartaoId?cartaoNome(t.cartaoId):contaNome(t.contaId)+(t.tipo==="transferencia"?" → "+contaNome(t.contaDestinoId):"")+(ehPagamento&&t.faturaCartaoId?" • "+cartaoNome(t.faturaCartaoId):"");
     const tipoLab={despesa:"Despesa",receita:"Receita",transferencia:"Transferência",pagamento_fatura:"Pagamento de fatura"}[t.tipo]||t.tipo;
-    return `<button class="tx" onclick="editarTx('${t.id}')">
-      <span class="check ${t.pago?"ok":"pend"}" title="${t.pago?"Pago":"Pendente"}">${t.pago?"✓":"!"}</span>
-      <span><span class="desc">${esc(t.descricao)}</span>
-      <span class="sub" style="display:block">${fmtDataBR(t.data)} • ${tipoLab} • ${esc(onde)}${t.criadoPor?" • "+esc(t.criadoPor):""} • ${t.pago?"pago":"pendente"}${t.parcelaTotal?" • parcela "+t.parcelaNum+"/"+t.parcelaTotal:""}</span>
+    return `<div class="tx"><button class="tx-main" onclick="editarTx('${t.id}')" aria-label="Editar ${esc(t.descricao)}">
+      <span class="check ${t.pago?"ok":"pend"}" title="${t.pago?"Efetivada":"Pendente"}">${t.pago?"✓":"!"}</span>
+      <span class="tx-info"><span class="desc">${esc(t.descricao)}</span>
+      <span class="sub" style="display:block">${fmtDataBR(t.data)} • ${tipoLab} • ${esc(onde)}${t.criadoPor?" • "+esc(t.criadoPor):""} • ${t.pago?"efetivada":"pendente"}${t.parcelaTotal?" • parcela "+t.parcelaNum+"/"+t.parcelaTotal:""}</span>
       <span class="tag">${t.rateio?esc("Multicategorias: "+t.rateio.map(r=>catLabel(r.categoriaId)).join(" + ")):esc(catLabel(t.categoriaId))}</span>
       ${ehPagamento?'<span class="tag">fora do total de despesas</span>':""}
       ${(t.tags||[]).map(tag=>`<span class="tag">#${esc(tag)}</span>`).join(" ")}</span>
-      <span class="valor ${cls}">${sinal} ${fmt(Math.abs(valor))}${valor!==t.valor?`<span class="sub" style="display:block">de ${fmt(t.valor)}</span>`:""}</span></button>`;
+      <span class="valor ${cls}">${sinal} ${fmt(Math.abs(valor))}${valor!==t.valor?`<span class="sub" style="display:block">de ${fmt(t.valor)}</span>`:""}</span></button>
+      <button class="tx-acoes" onclick="event.stopPropagation();abrirMenuTx('${t.id}',this)" aria-haspopup="menu" aria-expanded="false" aria-label="Ações de ${esc(t.descricao)}" title="Ações do lançamento">⋮</button></div>`;
   };
   const linhas=f.agrupar==="cronologico"?d.itens.map(linhaRel).join("")
     :agruparItens(d.itens,f.agrupar,!!(f.categoria||f.subcategoria)).map(g=>grupoHeadHTML(g,f.agrupar)+g.itens.map(linhaRel).join("")).join("");
@@ -5080,8 +5104,8 @@ function futurasDaSerie(ref){
     .sort((a,b)=>a.data.localeCompare(b.data));
 }
 let serieCtx=null;
-function confirmarSerie(acao,ref,futuras,base){
-  serieCtx={acao,id:ref.id,futurasIds:futuras.map(t=>t.id),base:base||null};
+function confirmarSerie(acao,ref,futuras,base,origem){
+  serieCtx={acao,id:ref.id,futurasIds:futuras.map(t=>t.id),base:base||null,origem:origem||null};
   const n=futuras.length;
   const soma=futuras.reduce((s,t)=>s+Math.abs(t.valor),0);
   const verbo=acao==="excluir"?"excluir":"alterar";
@@ -5094,8 +5118,9 @@ function confirmarSerie(acao,ref,futuras,base){
   <button class="btn sec" onclick="cancelarSerie()">Cancelar</button>`);
 }
 function cancelarSerie(){
-  const id=serieCtx&&serieCtx.id;serieCtx=null;
-  if(id)formTx(id);else fecharModal();
+  const id=serieCtx&&serieCtx.id,origem=serieCtx&&serieCtx.origem;serieCtx=null;
+  if(origem==="menu")fecharModal();
+  else if(id)formTx(id);else fecharModal();
 }
 function aplicarNasFuturas(base,futuras){
   const novaBase=baseParcela(base.descricao);
@@ -5189,14 +5214,264 @@ function salvarTx(id){
   if(continuar)formTx(null,tipo,null,{origem,quem:base.criadoPor,tags:tags.join(", ")});
   else fecharModal();
 }
-function excluirTx(id){
+function excluirTx(id,origem){
   const t=state.transacoes.find(x=>x.id===id);if(!t)return;
   const futuras=futurasDaSerie(t);
-  if(futuras.length)return confirmarSerie("excluir",t,futuras,null);
+  if(futuras.length)return confirmarSerie("excluir",t,futuras,null,origem);
   if(!confirm("Excluir este lançamento?"))return;
   state.transacoes=state.transacoes.filter(x=>x.id!==id);
   salvar();fecharModal();render();
 }
+/* ---------- Menu de ações da transação (⋮) ----------
+   Mesmo desenho da captura de Gilton (27/12/2026): Editar, Excluir,
+   Alterar valor, Duplicar >, Transformar em > e Efetivada com caixa.
+   Tocar na linha continua abrindo a edição completa. */
+/* MENU_TX_AJUDA_INICIO */
+function parseValorBRMenu(texto){
+  let s=String(texto??"").trim().replace(/R\$\s*/i,"").replace(/\s+/g,"");
+  if(!s)return NaN;
+  if(s.includes(","))s=s.replace(/\./g,"").replace(",",".");
+  const v=Number(s);
+  return Number.isFinite(v)?Math.round(v*100)/100:NaN;
+}
+function rateioAjustadoMenu(rateio,valorAntigo,novoValor){
+  if(!rateio||!rateio.length||!(valorAntigo>0))return rateio||null;
+  let acumulado=0;
+  return rateio.map((r,i)=>{
+    const valor=i===rateio.length-1
+      ?Math.round((novoValor-acumulado)*100)/100
+      :Math.round(r.valor*novoValor/valorAntigo*100)/100;
+    acumulado=Math.round((acumulado+valor)*100)/100;
+    return {categoriaId:r.categoriaId,valor};
+  });
+}
+function dataDuplicadaMenu(data,quando,hoje){
+  if(quando==="hoje")return hoje;
+  if(quando!=="proximo-mes")return data;
+  const [ano,mes,dia]=String(data).split("-").map(Number);
+  const alvo=new Date(ano,mes,1,12); // mes é 1-12: isto já é o mês seguinte
+  const ultimoDia=new Date(alvo.getFullYear(),alvo.getMonth()+1,0).getDate();
+  alvo.setDate(Math.min(dia,ultimoDia));
+  return alvo.toISOString().slice(0,10);
+}
+function prepararDuplicacaoMenu(t,quando,novoId,hoje){
+  const copia=JSON.parse(JSON.stringify(t));
+  copia.id=novoId;
+  copia.data=dataDuplicadaMenu(t.data,quando,hoje);
+  // A cópia é um lançamento avulso: não entra na série nem finge parcela.
+  copia.serieId=null;copia.compraId=null;copia.parcelaNum=null;copia.parcelaTotal=null;
+  copia.antecipadaDe=null;
+  if(t.parcelaTotal>1)copia.descricao=String(t.descricao||"").replace(/\s+\d+\/\d+\s*$/,"").trim();
+  if(copia.cartaoId){copia.faturaMes=copia.data.slice(0,7);copia.faturaPaga=false;}
+  if(quando==="proximo-mes")copia.pago=false;
+  return copia;
+}
+function prepararTransformacaoMenu(t,novoTipo,ctx){
+  ctx=ctx||{};
+  const categorias=ctx.categorias||[],contas=(ctx.contas||[]).filter(c=>!c.arquivada);
+  const ajustes=[];
+  if(t.tipo==="pagamento_fatura")return {ok:false,erro:"Pagamento de fatura não se transforma. Edite ou exclua o pagamento, ou mexa nas despesas da fatura."};
+  if(!["despesa","despesa_cartao","receita","estorno","transferencia"].includes(novoTipo))return {ok:false,erro:"Tipo de destino inválido."};
+  const base=JSON.parse(JSON.stringify(t));
+  const estadoAtual=t.tipo==="despesa"&&t.cartaoId?"despesa_cartao"
+    :t.tipo==="receita"&&t.cartaoId?"estorno":t.tipo;
+  if(estadoAtual===novoTipo&&!ctx.cartaoId)return {ok:true,base,ajustes};
+  const nomeConta=id=>{const c=contas.find(x=>x.id===id);return c?c.nome:"conta escolhida";};
+  if(novoTipo==="transferencia"){
+    const origemId=t.contaId||ctx.cartaoPagamentoId||(contas[0]&&contas[0].id)||null;
+    const destino=(t.contaDestinoId&&t.contaDestinoId!==origemId)
+      ?contas.find(c=>c.id===t.contaDestinoId)
+      :contas.find(c=>c.id!==origemId);
+    if(!origemId||!destino)return {ok:false,erro:"Para transformar em transferência, este perfil precisa de duas contas ativas."};
+    if(t.cartaoId)ajustes.push("Sai do cartão e passa a sair da conta "+nomeConta(origemId)+".");
+    ajustes.push("Destino da transferência: "+destino.nome+".");
+    if(t.categoriaId||t.rateio)ajustes.push("Categoria e rateio são removidos (transferência não tem categoria).");
+    Object.assign(base,{tipo:novoTipo,contaId:origemId,contaDestinoId:destino.id,cartaoId:null,
+      categoriaId:null,rateio:null,faturaMes:null,faturaPaga:false});
+    return {ok:true,base,ajustes};
+  }
+  // Despesa, despesa de cartão, receita e estorno de cartão são
+  // estados distintos no menu (pedido de Gilton, 27/12/2026).
+  const tipoBase=(novoTipo==="despesa_cartao")?"despesa":(novoTipo==="estorno")?"receita":novoTipo;
+  const noCartao=novoTipo==="despesa_cartao"||novoTipo==="estorno";
+  base.tipo=tipoBase;
+  base.contaDestinoId=null;
+  if(t.tipo==="transferencia")ajustes.push("Deixa de ser transferência: o destino é removido.");
+  if(noCartao){
+    const cartoes=(ctx.cartoes||[]).filter(c=>!c.arquivado);
+    const cartao=cartoes.find(c=>c.id===(ctx.cartaoId||t.cartaoId))||cartoes[0]||null;
+    if(!cartao)return {ok:false,erro:"Este perfil ainda não tem cartão. Cadastre um cartão em Cartões para transformar em "+(novoTipo==="estorno"?"estorno":"despesa de cartão")+"."};
+    if(t.cartaoId!==cartao.id)ajustes.push("Passa para o cartão "+cartao.nome+": entra na fatura de "+base.data.slice(0,7).split("-").reverse().join("/")+" e sai da conta.");
+    base.cartaoId=cartao.id;base.contaId=null;
+    base.faturaMes=base.data.slice(0,7);base.faturaPaga=false;
+  }else{
+    if(t.cartaoId){
+      base.cartaoId=null;base.faturaMes=null;base.faturaPaga=false;
+      if(!base.contaId)base.contaId=ctx.cartaoPagamentoId||(contas[0]&&contas[0].id)||null;
+      ajustes.push("Sai do cartão e passa para a conta "+nomeConta(base.contaId)+".");
+    }
+    if(!base.contaId&&contas[0]){base.contaId=contas[0].id;ajustes.push("Conta usada: "+contas[0].nome+".");}
+  }
+  if(tipoBase!=="despesa"&&base.rateio){base.rateio=null;ajustes.push("Multicategorias é removido (rateio é só de despesa).");}
+  const catAtual=categorias.find(c=>c.id===t.categoriaId);
+  if(!catAtual||catAtual.tipo!==tipoBase){
+    const candidatas=categorias.filter(c=>c.tipo===tipoBase&&!c.arquivada);
+    const escolhida=candidatas.find(c=>!c.paiId)||candidatas[0]||null;
+    base.categoriaId=escolhida?escolhida.id:null;
+    ajustes.push(escolhida
+      ?"Categoria passa para "+escolhida.nome+" (a atual não serve para "+(tipoBase==="receita"?"receita":"despesa")+"); dá para trocar depois em Editar."
+      :"Fica sem categoria (não há categoria de "+(tipoBase==="receita"?"receita":"despesa")+" neste perfil).");
+  }
+  if(novoTipo==="estorno")ajustes.push("Vira estorno de cartão: abate a fatura em vez de entrar como receita na conta.");
+  if(novoTipo==="despesa_cartao")ajustes.push("Vira despesa de cartão: soma na fatura, sem sair da conta agora.");
+  return {ok:true,base,ajustes};
+}
+/* MENU_TX_AJUDA_FIM */
+let menuTxId=null,menuTxAncora=null,menuTxBotao=null,menuTxAberto="",transformacaoPendente=null;
+function fecharMenuTx(devolverFoco){
+  const m=document.getElementById("tx-menu");if(m)m.remove();
+  document.querySelectorAll(".tx-acoes[aria-expanded='true']").forEach(b=>b.setAttribute("aria-expanded","false"));
+  const botao=menuTxBotao;menuTxId=null;menuTxAncora=null;menuTxBotao=null;menuTxAberto="";
+  if(devolverFoco&&botao&&document.contains(botao))botao.focus();
+}
+function posicionarMenuTx(){
+  const m=document.getElementById("tx-menu");if(!m||!menuTxAncora)return;
+  const largura=m.offsetWidth,altura=m.offsetHeight;
+  const esquerda=Math.max(12,Math.min(menuTxAncora.right-largura,window.innerWidth-largura-12));
+  let topo=menuTxAncora.bottom+6;
+  if(topo+altura>window.innerHeight-12)topo=Math.max(12,menuTxAncora.top-altura-6);
+  m.style.left=esquerda+"px";m.style.top=topo+"px";
+}
+function menuTxHTML(t,aberto){
+  const pagamento=t.tipo==="pagamento_fatura";
+  const estadoAtual=t.tipo==="despesa"&&t.cartaoId?"despesa_cartao"
+    :t.tipo==="receita"&&t.cartaoId?"estorno":t.tipo;
+  const cartoesMenu=doPerfil(state.cartoes).filter(c=>!c.arquivado);
+  const comCartao=(k,rotulo)=>cartoesMenu.length>1
+    ?cartoesMenu.map(c=>[k,rotulo+" — "+c.nome,c.id])
+    :[[k,rotulo,cartoesMenu[0]?cartoesMenu[0].id:""]];
+  const tipos=[["despesa","Despesa",""],...comCartao("despesa_cartao","Despesa de cartão"),
+    ["receita","Receita",""],...comCartao("estorno","Estorno de cartão"),
+    ["transferencia","Transferência",""]]
+    .filter(([k,,cid])=>!(k===estadoAtual&&(!cid||cid===t.cartaoId)));
+  return `
+  <button role="menuitem" onclick="fecharMenuTx();editarTx('${t.id}')">Editar</button>
+  <button role="menuitem" onclick="fecharMenuTx();excluirTx('${t.id}','menu')">Excluir</button>
+  <button role="menuitem" ${pagamento?"disabled title='Pagamento de fatura: altere pelas despesas da fatura'":""} onclick="fecharMenuTx();alterarValorTx('${t.id}')">Alterar valor</button>
+  <button role="menuitem" aria-haspopup="true" aria-expanded="${aberto==="duplicar"}" ${pagamento?"disabled title='Pagamento de fatura não se duplica'":""} onclick="alternarSubmenuTx('duplicar')">Duplicar<span class="seta" aria-hidden="true">›</span></button>
+  ${aberto==="duplicar"?`<div class="submenu" role="group" aria-label="Duplicar para quando">
+    <button role="menuitem" onclick="fecharMenuTx();duplicarTx('${t.id}','mesma-data')">Na mesma data</button>
+    <button role="menuitem" onclick="fecharMenuTx();duplicarTx('${t.id}','hoje')">Hoje</button>
+    <button role="menuitem" onclick="fecharMenuTx();duplicarTx('${t.id}','proximo-mes')">No próximo mês</button>
+  </div>`:""}
+  <button role="menuitem" aria-haspopup="true" aria-expanded="${aberto==="transformar"}" ${pagamento?"disabled title='Pagamento de fatura não se transforma'":""} onclick="alternarSubmenuTx('transformar')">Transformar em<span class="seta" aria-hidden="true">›</span></button>
+  ${aberto==="transformar"?`<div class="submenu" role="group" aria-label="Transformar em">
+    ${tipos.map(([k,l,cid])=>`<button role="menuitem" onclick="fecharMenuTx();transformarTx('${t.id}','${k}','${cid||""}')">${esc(l)}</button>`).join("")}
+  </div>`:""}
+  <button role="menuitemcheckbox" aria-checked="${!!t.pago}" onclick="fecharMenuTx();alternarEfetivadaTx('${t.id}')">Efetivada<span class="caixa ${t.pago?"marcada":""}" aria-hidden="true">${t.pago?"✓":""}</span></button>`;
+}
+function abrirMenuTx(id,botao){
+  if(menuTxId===id&&document.getElementById("tx-menu"))return fecharMenuTx(true);
+  fecharMenuTx();
+  const t=state.transacoes.find(x=>x.id===id);if(!t)return;
+  menuTxId=id;menuTxBotao=botao;
+  const r=botao.getBoundingClientRect();
+  menuTxAncora={top:r.top,bottom:r.bottom,right:r.right};
+  botao.setAttribute("aria-expanded","true");
+  const menu=document.createElement("div");
+  menu.className="tx-menu "+t.tipo;menu.id="tx-menu";menu.setAttribute("role","menu");
+  menu.setAttribute("aria-label","Ações de "+t.descricao);
+  menu.innerHTML=menuTxHTML(t,"");
+  document.body.appendChild(menu);
+  posicionarMenuTx();
+  const primeiro=menu.querySelector("button:not(:disabled)");if(primeiro)primeiro.focus({preventScroll:true});
+}
+function alternarSubmenuTx(qual){
+  const t=state.transacoes.find(x=>x.id===menuTxId);
+  const menu=document.getElementById("tx-menu");if(!t||!menu)return;
+  menuTxAberto=menuTxAberto===qual?"":qual;
+  menu.innerHTML=menuTxHTML(t,menuTxAberto);
+  posicionarMenuTx();
+  const alvo=menu.querySelector(".submenu button")||menu.querySelector("button:not(:disabled)");
+  if(alvo)alvo.focus({preventScroll:true});
+}
+function aplicarBaseMenuTx(t,base){
+  const futuras=futurasDaSerie(t);
+  if(futuras.length)return confirmarSerie("editar",t,futuras,base,"menu");
+  Object.assign(t,base);salvar();fecharModal();render();
+}
+function alterarValorTx(id){
+  const t=state.transacoes.find(x=>x.id===id);if(!t)return;
+  abrirModal(`<h2>Alterar valor</h2>
+  <p><strong>${esc(t.descricao)}</strong></p>
+  <p class="muted">Valor atual: ${fmt(t.valor)}${t.rateio?" • o rateio acompanha proporcionalmente":""}</p>
+  <div class="campo"><label>Novo valor</label>
+  <input id="menu-valor" class="valor-input" inputmode="decimal" value="${String(t.valor.toFixed(2)).replace(".",",")}" aria-label="Novo valor"></div>
+  <button class="btn" onclick="salvarValorTx('${id}')">Salvar valor</button>
+  <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
+  const campo=document.getElementById("menu-valor");
+  if(campo){campo.focus();campo.select();}
+}
+function salvarValorTx(id){
+  const t=state.transacoes.find(x=>x.id===id);if(!t)return fecharModal();
+  const novo=parseValorBRMenu(val("menu-valor"));
+  if(!(novo>0))return alert("Informe um valor maior que zero.");
+  if(Math.abs(novo-t.valor)<0.005)return fecharModal();
+  const base=JSON.parse(JSON.stringify(t));
+  base.valor=novo;
+  base.rateio=rateioAjustadoMenu(t.rateio,t.valor,novo);
+  aplicarBaseMenuTx(t,base);
+}
+function duplicarTx(id,quando){
+  const t=state.transacoes.find(x=>x.id===id);if(!t||t.tipo==="pagamento_fatura")return;
+  const copia=prepararDuplicacaoMenu(t,quando,uid(),hojeISO());
+  state.transacoes.push(copia);salvar();render();
+  if(quando==="proximo-mes")alert("Lançamento duplicado para "+fmtDataBR(copia.data)+" (pendente).");
+}
+function transformarTx(id,novoTipo,cartaoId){
+  const t=state.transacoes.find(x=>x.id===id);if(!t)return;
+  const cartao=t.cartaoId?state.cartoes.find(c=>c.id===t.cartaoId):null;
+  const preparo=prepararTransformacaoMenu(t,novoTipo,{
+    categorias:state.categorias.filter(c=>c.perfilId===t.perfilId),
+    contas:state.contas.filter(c=>c.perfilId===t.perfilId),
+    cartaoPagamentoId:cartao?cartao.contaPagamentoId:null,
+    cartoes:state.cartoes.filter(c=>c.perfilId===t.perfilId),
+    cartaoId:cartaoId||null
+  });
+  if(!preparo.ok)return alert(preparo.erro);
+  if(!preparo.ajustes.length)return aplicarBaseMenuTx(t,preparo.base);
+  transformacaoPendente={id,base:preparo.base};
+  const destino={despesa:"despesa",despesa_cartao:"despesa de cartão",receita:"receita",estorno:"estorno de cartão",transferencia:"transferência"}[novoTipo];
+  abrirModal(`<h2>Transformar em ${destino}?</h2>
+  <p><strong>${esc(t.descricao)}</strong> • ${fmt(t.valor)}</p>
+  <div class="aviso">${preparo.ajustes.map(a=>"• "+esc(a)).join("<br>")}</div>
+  <button class="btn" onclick="confirmarTransformacaoTx()">Transformar</button>
+  <button class="btn sec" onclick="transformacaoPendente=null;fecharModal()">Cancelar</button>`);
+}
+function confirmarTransformacaoTx(){
+  if(!transformacaoPendente)return fecharModal();
+  const {id,base}=transformacaoPendente;transformacaoPendente=null;
+  const t=state.transacoes.find(x=>x.id===id);if(!t)return fecharModal();
+  aplicarBaseMenuTx(t,base);
+}
+function alternarEfetivadaTx(id){
+  const t=state.transacoes.find(x=>x.id===id);if(!t)return;
+  t.pago=!t.pago;
+  if(!t.pago&&t.cartaoId)t.faturaPaga=false;
+  salvar();render();
+}
+document.addEventListener("click",e=>{
+  const m=document.getElementById("tx-menu");
+  if(m&&!m.contains(e.target)&&!e.target.closest(".tx-acoes"))fecharMenuTx();
+});
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"&&document.getElementById("tx-menu"))fecharMenuTx(true);
+});
+window.addEventListener("resize",()=>fecharMenuTx());
+window.addEventListener("scroll",e=>{
+  const m=document.getElementById("tx-menu");
+  if(m&&!(e.target instanceof Node&&m.contains(e.target)))fecharMenuTx();
+},true);
 function fecharFabMenu(){const m=document.getElementById("fab-menu");if(m)m.remove();}
 function abrirFabMenu(){
   if(document.getElementById("fab-menu"))return fecharFabMenu();
