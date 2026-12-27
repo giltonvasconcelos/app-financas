@@ -16,8 +16,9 @@
 <title>Finanças — múltiplos perfis</title>
 <script>/* Acessibilidade (27/12/2026): tamanho da letra e contraste salvos
    neste aparelho, aplicados antes da primeira pintura. */
-try{var _f=localStorage.getItem("financasFonte");if(_f==="menor"||_f==="maior")document.documentElement.classList.add("fonte-"+_f);
-if(localStorage.getItem("financasContraste")==="1")document.documentElement.classList.add("contraste");}catch(e){}</script>
+try{var _f=localStorage.getItem("financasFonte");if(_f==="menor"||_f==="maior"||_f==="muito-maior")document.documentElement.classList.add("fonte-"+_f);
+if(localStorage.getItem("financasContraste")==="1")document.documentElement.classList.add("contraste");
+if(localStorage.getItem("financasTema")==="claro")document.documentElement.classList.add("tema-claro");}catch(e){}</script>
 <style>
 :root{--bg:#101828;--card:#18243a;--card2:#1c2a42;--text:#fff;--muted:#aac8dc;--accent:#14b4a0;--accent2:#14dcbe;--red:#f0646e;--green:#3cd296;--blue:#5aa0ff;--radius:20px}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -254,6 +255,56 @@ html.contraste .tag{background:#2e4a75;color:#fff}
 .fonte-opcoes button{background:var(--card2);border:2px solid transparent;border-radius:16px;min-height:64px;font-weight:800;color:var(--text)}
 .fonte-opcoes button.ativo{border-color:var(--accent2);color:var(--accent2)}
 .fonte-opcoes .rot{display:block;font-size:.78rem;font-weight:600;color:var(--muted);margin-top:2px}
+
+/* A++ (60+): letra bem maior, sem truncar — valor/descrição quebram */
+html.fonte-muito-maior{font-size:21px}
+html.fonte-muito-maior .tx,html.fonte-muito-maior .perfil-card,html.fonte-muito-maior .cartao-prev-linha,html.fonte-muito-maior .analise-linha,html.fonte-muito-maior .grupo-head,html.fonte-muito-maior .pend-row,html.fonte-muito-maior .extrato-linha{flex-wrap:wrap}
+html.fonte-muito-maior .tx .valor,html.fonte-muito-maior .perfil-card .saldo-p,html.fonte-muito-maior .cartao-prev-linha .valor,html.fonte-muito-maior .analise-linha .valor,html.fonte-muito-maior .grupo-head .subtotal,html.fonte-muito-maior .pend-row .total,html.fonte-muito-maior .extrato-linha .nums{white-space:normal;overflow-wrap:anywhere;text-align:right}
+html.fonte-muito-maior .tx .desc,html.fonte-muito-maior .tx .sub,html.fonte-muito-maior .tag,html.fonte-muito-maior .pill,html.fonte-muito-maior .badge-alerta,html.fonte-muito-maior .btn,html.fonte-muito-maior label{overflow-wrap:anywhere}
+html.fonte-muito-maior .grid2,html.fonte-muito-maior .extrato-resumo{grid-template-columns:1fr}
+html.fonte-muito-maior .saldo{font-size:2.1rem}
+.fonte-opcoes{grid-template-columns:1fr 1fr}
+.tema-opcoes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.tema-opcoes button{border:2px solid transparent;border-radius:16px;min-height:72px;font-weight:800;padding:10px;overflow-wrap:anywhere}
+.tema-opcoes button.ativo{border-color:var(--accent2);outline:2px solid var(--accent2);outline-offset:1px}
+.tema-opcoes .amostra-claro{background:#f4f7f5;color:#14231f}
+.tema-opcoes .amostra-escuro{background:#101828;color:#fff}
+.tema-opcoes .rot{display:block;font-size:.8rem;font-weight:600;margin-top:2px}
+/* Tema Claro: paleta clara, contraste AA no texto principal/secundário */
+html.tema-claro{--bg:#f4f7f5;--card:#ffffff;--card2:#e3efe9;--text:#14231f;--muted:#3d574e;--accent:#0b7a6b;--accent2:#0b6e5f;--red:#b4232e;--green:#0a6e45;--blue:#175cd3;color-scheme:light}
+html.tema-claro body{background:var(--bg);color:var(--text)}
+html.tema-claro input,html.tema-claro select,html.tema-claro textarea{background:#fff;color:#14231f;border-color:#9db8ad}
+html.tema-claro .campo select option{background:#fff;color:#14231f}
+html.tema-claro .card,html.tema-claro .tx,html.tema-claro .perfil-card{border:1px solid #c9dcd2;box-shadow:0 2px 10px rgba(20,35,31,.06)}
+html.tema-claro .tag{background:#dcebe3;color:#23473c}
+html.tema-claro .check.ok{background:#d8f0e2;color:#0a6e45}
+html.tema-claro .check.pend{background:#fdeed3;color:#8a5a00}
+html.tema-claro .bottomnav{border-top-color:#c9dcd2;box-shadow:0 -8px 24px rgba(20,35,31,.12)}
+html.tema-claro .bottomnav button{color:#33534a}
+html.tema-claro .bottomnav button:active{background:#d3e6dc}
+html.tema-claro .bottomnav button.ativo{color:#0b6e5f;background:rgba(11,122,107,.14)}
+html.tema-claro .btn.sec{color:#14231f}
+html.tema-claro .btn.danger{background:#f6d7da;color:#8f1d27}
+html.tema-claro .modal,html.tema-claro .gaveta,html.tema-claro .sidebar{background:#fff;color:#14231f}
+html.tema-claro .fab-menu{background:#fff;color:#14231f;box-shadow:0 12px 32px rgba(20,35,31,.25)}
+html.tema-claro .aviso,html.tema-claro .filtro-chip{background:#fdeed3;color:#6b4600}
+html.tema-claro .alerta-pend .btn{background:#f6d7da;color:#8f1d27}
+html.tema-claro .pill.aberta{background:#dbeafe;color:#175cd3}
+html.tema-claro .pill.fechada{background:#fdeed3;color:#8a5a00}
+html.tema-claro .pill.paga{background:#d8f0e2;color:#0a6e45}
+html.tema-claro .badge-alerta.atencao{background:#fdeed3;color:#6b4600}
+html.tema-claro .badge-alerta.estourou{background:#f6d7da;color:#8f1d27}
+html.tema-claro .badge-alerta.ok{background:#d8f0e2;color:#0a6e45}
+html.tema-claro .rank-barra,html.tema-claro .prog{background:#d3e0d9}
+html.tema-claro .menu-lista button.perigo{color:#b4232e}
+html.tema-claro .fluxo-det strong,html.tema-claro .conta-passo strong{color:inherit}
+html.tema-claro .cartao-prev-linha,html.tema-claro .pend-row,html.tema-claro .campo,html.tema-claro .switch-line,html.tema-claro .extrato-linha,html.tema-claro .menu-lista button,html.tema-claro .analise-linha,html.tema-claro .prog-linha{border-color:#d3e0d9}
+html.tema-claro .switch .trilho{background:#b9cdc2}
+html.tema-claro .status-chips button.ativo{background:#0b7a6b;border-color:#0b7a6b;color:#fff}
+html.tema-claro.contraste{--muted:#223f36;--card:#ffffff;--card2:#d7e8df;--red:#8f1d27;--green:#075c38}
+html.tema-claro.contraste .card,html.tema-claro.contraste .tx,html.tema-claro.contraste .perfil-card{border:2px solid #7fa393}
+html.tema-claro.contraste .bottomnav button{color:#14231f}
+html.tema-claro.contraste .tag{background:#c4ddd0;color:#14231f}
 </style>
 </head>
 <body>
@@ -1567,8 +1618,15 @@ function fonteAtual(){try{return localStorage.getItem("financasFonte")||"normal"
 function contrasteAtual(){try{return localStorage.getItem("financasContraste")==="1";}catch(e){return false;}}
 function definirFonte(f){
   try{if(f==="normal")localStorage.removeItem("financasFonte");else localStorage.setItem("financasFonte",f);}catch(e){}
-  document.documentElement.classList.remove("fonte-menor","fonte-maior");
-  if(f==="menor"||f==="maior")document.documentElement.classList.add("fonte-"+f);
+  document.documentElement.classList.remove("fonte-menor","fonte-maior","fonte-muito-maior");
+  if(f==="menor"||f==="maior"||f==="muito-maior")document.documentElement.classList.add("fonte-"+f);
+  render();
+}
+function temaAtual(){try{return localStorage.getItem("financasTema")==="claro"?"claro":"escuro";}catch(e){return "escuro";}}
+function definirTema(t){
+  try{if(t==="claro")localStorage.setItem("financasTema","claro");else localStorage.removeItem("financasTema");}catch(e){}
+  document.documentElement.classList.toggle("tema-claro",t==="claro");
+  const m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="claro"?"#f4f7f5":"#101828");
   render();
 }
 function definirContraste(ligado){
@@ -1577,13 +1635,17 @@ function definirContraste(ligado){
   render();
 }
 function aparenciaHTML(){
-  const f=fonteAtual();
+  const f=fonteAtual();const tema=temaAtual();
   const op=(k,letra,rot,px)=>`<button class="${f===k?"ativo":""}" aria-pressed="${f===k}" onclick="definirFonte('${k}')"><span style="font-size:${px}px">${letra}</span><span class="rot">${rot}</span></button>`;
+  const top=(k,rot,sub)=>`<button class="amostra-${k} ${tema===k?"ativo":""}" aria-pressed="${tema===k}" onclick="definirTema('${k}')">${rot}<span class="rot">${sub}</span></button>`;
   return `<div class="card"><strong>🔎 Aparência e acessibilidade</strong>
   <p class="muted" style="margin-top:8px">Tamanho da letra neste aparelho. Vale para o texto principal e fica salvo aqui — não muda seus dados nem a sincronização.</p>
-  <div class="fonte-opcoes" role="group" aria-label="Tamanho da letra">${op("menor","A−","Menor",15)}${op("normal","A","Normal",19)}${op("maior","A+","Maior",24)}</div>
+  <div class="fonte-opcoes" role="group" aria-label="Tamanho da letra">${op("menor","A−","Menor",15)}${op("normal","A","Normal",19)}${op("maior","A+","Maior",24)}${op("muito-maior","A++","Muito maior — 60+",28)}</div>
   <p style="margin-top:14px">Exemplo: <strong>Saldo do perfil R$ 4.430,68</strong> — lançamento de hoje, conta corrente.</p>
-  <label class="checkline" style="display:flex;justify-content:space-between;align-items:center;padding:14px 4px 4px;border-top:1px solid #24365a;margin-top:12px"><span><strong>Contraste reforçado</strong><br><span class="muted">Texto e bordas mais fortes para ler melhor.</span></span><input type="checkbox" ${contrasteAtual()?"checked":""} onchange="definirContraste(this.checked)" style="width:28px;height:28px;flex:none" aria-label="Contraste reforçado"></label>
+  <p style="margin-top:16px"><strong>Cores da tela</strong></p>
+  <p class="muted" style="margin-top:4px">Dois perfis de cores, salvos neste aparelho: claro para ler de dia, escuro para ler à noite.</p>
+  <div class="tema-opcoes" role="group" aria-label="Cores da tela">${top("claro","☀️ Claro","fundo claro, letra escura")}${top("escuro","🌙 Escuro","fundo escuro, letra clara")}</div>
+  <label class="checkline" style="display:flex;justify-content:space-between;align-items:center;padding:14px 4px 4px;border-top:1px solid var(--card2);margin-top:12px"><span><strong>Contraste reforçado</strong><br><span class="muted">Texto e bordas mais fortes para ler melhor.</span></span><input type="checkbox" ${contrasteAtual()?"checked":""} onchange="definirContraste(this.checked)" style="width:28px;height:28px;flex:none" aria-label="Contraste reforçado"></label>
   <p class="muted" style="margin-top:8px">Botões principais já têm toque confortável (mínimo de 48px) e o menu inferior não muda de tamanho.</p></div>`;
 }
 function viewMais(){
