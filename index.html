@@ -46,6 +46,8 @@ h1{font-size:1.6rem}h2{font-size:1.15rem;margin:18px 0 10px}
 .tx-info{min-width:0;flex:1;overflow-wrap:anywhere}
 .tx-acoes{flex:none;width:44px;min-height:52px;border-radius:12px;font-size:1.45rem;line-height:1;color:var(--muted)}
 .tx-acoes:active,.tx-acoes[aria-expanded="true"]{background:var(--card2);color:var(--text)}
+.tx.destaque{outline:3px solid var(--accent2);outline-offset:2px;background:var(--card2)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));z-index:90;width:min(520px,calc(100vw - 24px));background:#0f3d33;color:#eafff8;border:1px solid var(--accent2);border-radius:16px;padding:14px 16px;font-weight:700;box-shadow:0 18px 44px rgba(0,0,0,.55);text-align:center}
 /* Menu de ações da transação (captura de Gilton, 27/12/2026): painel
    flutuante à direita da linha, submenus abrindo dentro do painel para
    não vazar no celular e caixa de Efetivada sempre visível. */
@@ -479,7 +481,7 @@ function normalizarPlano(s){
   return s.plano;
 }
 let view="resumo", abaTx="despesas", busca="", mesAtual=hojeISO().slice(0,7), filtroStatus="todos", cartaoMesSel=null;
-let relFiltro=null, agruparTx="cronologico";
+let relFiltro=null, agruparTx="cronologico", destaqueTxId=null;
 const MODULOS=[["contas","🏦 Contas bancárias"],["despesas","− Despesas"],["receitas","+ Receitas"],["cartoes","💳 Cartões de crédito"],["projeto","🎯 Conta Projeto"],["investimento","📈 Conta Investimento"],["relatorios","📑 Relatórios / Análise"],["orcamentos","🎯 Orçamentos mensais"],["metas","🏁 Metas / objetivos"]];
 const PAINEIS=[["fluxo","Fluxo de caixa"],["cartoes","Cartões — previsto do mês"],["pendencias","Pendências"],["orcamentos","Orçamentos do mês"],["metas","Metas / objetivos"],["analise","Análise do mês"],["ultimas","Últimas transações"]];
 function configPadrao(nivel){
@@ -762,7 +764,7 @@ function txHTML(t){
   const cls=t.tipo==="receita"?"pos":"neg";
   const onde=t.cartaoId?cartaoNome(t.cartaoId):contaNome(t.contaId)+(t.tipo==="transferencia"?" → "+contaNome(t.contaDestinoId):"");
   const data=new Date(t.data+"T12:00:00").toLocaleDateString("pt-BR",{day:"2-digit",month:"short"});
-  return `<div class="tx"><button class="tx-main" onclick="editarTx('${t.id}')" aria-label="Editar ${esc(t.descricao)}">
+  return `<div class="tx${destaqueTxId===t.id?" destaque":""}" data-tx-id="${t.id}"><button class="tx-main" onclick="editarTx('${t.id}')" aria-label="Editar ${esc(t.descricao)}">
     <span class="check ${t.pago?"ok":"pend"}" title="${t.pago?"Efetivada":"Pendente"}">${t.pago?"✓":"!"}</span>
     <span class="tx-info"><span class="desc">${esc(t.descricao)}</span>
     <span class="sub" style="display:block">${esc(onde)} • ${esc(t.criadoPor||"")} • ${data}${t.parcelaTotal?" • parcela "+t.parcelaNum+"/"+t.parcelaTotal:""}${t.anexoNome?" • 📎":""}</span>
@@ -1993,7 +1995,7 @@ async function syncVerificarDono(){
     return eh;
   }catch(e){return contaDono();}
 }
-const APP_VERSAO="financas-v20-20261227";
+const APP_VERSAO="financas-v21-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -5030,9 +5032,12 @@ function formTx(id,tipoInicial,origemInicial,draft){
     .map(([k,l])=>`<button class="${tipo===k?"ativo":""}" onclick="trocarTipoTx('${k}','${id||""}')">${l}</button>`).join("")}</div>
   <div class="campo"><label>Descrição</label><input id="f-desc" value="${esc(t?t.descricao:(draft&&draft.descricao)||"")}" placeholder="Ex.: Mercado"></div>
   <div class="campo"><label>Valor</label><input id="f-valor" class="valor-input" inputmode="decimal" placeholder="R$ 0,00" value="${t?t.valor:(draft&&draft.valor)||""}" oninput="atualizaRateioTotal()"></div>
-  ${!id?`<div class="campo"><label>Repetição</label><select id="f-repeticao">
-    <option value="1">Não recorrente</option>
-    ${[2,3,4,5,6,9,12].map(n=>`<option value="${n}">Repetir por ${n} meses</option>`).join("")}</select></div>`:""}
+  ${t&&t.tipo==="pagamento_fatura"?"":t&&t.parcelaTotal>1
+    ?`<div class="campo"><label>Repetição</label><p class="muted">Lançamento parcelado: a repetição já é a parcela ${t.parcelaNum||""}/${t.parcelaTotal}.</p></div>`
+    :`<div class="campo"><label>Repetição</label><select id="f-repeticao">
+    <option value="${id?0:1}">${id?"Não repetir mais":"Não recorrente"}</option>
+    ${[2,3,4,5,6,9,12].map(n=>`<option value="${n}">Repetir por ${id?"mais ":""}${n} meses</option>`).join("")}</select>
+    ${id&&futurasDaSerie(t).length?`<p class="muted">Já tem ${futurasDaSerie(t).length} repetição(ões) futura(s) pendente(s); as novas entram depois, sem duplicar mês.</p>`:""}</div>`}
   ${tipo==="despesa"?`<div class="switch-line"><span>Multicategorias</span>
     <span class="switch vermelho"><input type="checkbox" id="f-multi" ${multi?"checked":""} onchange="toggleMulti()"><span class="trilho"></span></span></div>
   <div id="bloco-rateio" style="display:${multi?"block":"none"}">
@@ -5147,9 +5152,13 @@ function executarSerie(incluirFuturas){
     const remover=new Set([id,...(incluirFuturas?futuras.map(t=>t.id):[])]);
     state.transacoes=state.transacoes.filter(t=>!remover.has(t.id));
   }else{
+    const repetirMais=base._repetirMais||0;delete base._repetirMais;
     if(!base.anexoNome)base.anexoNome=ref.anexoNome;
     Object.assign(ref,base);
     if(incluirFuturas)aplicarNasFuturas(base,futuras);
+    const copias=gerarRepeticoesMenu(ref,repetirMais,state.transacoes,uid);
+    state.transacoes.push(...copias);
+    if(copias.length)setTimeout(()=>mostrarToast("✅ Repetição criada: "+copias.length+" lançamento(s) pendente(s), até "+fmtDataBR(copias[copias.length-1].data)+"."),50);
   }
   salvar();fecharModal();render();
 }
@@ -5182,6 +5191,7 @@ function salvarTx(id){
     pago:marcado("f-pago"),criadoPor:val("f-quem"),anexoNome:anexo?anexo.name:null};
   if(tipo==="transferencia"&&base.contaId===base.contaDestinoId)return alert("Escolha contas diferentes para a transferência.");
   const continuar=!id&&document.getElementById("f-continuar")&&marcado("f-continuar");
+  let repetidasGeradas=[];
   if(id){
     const t=state.transacoes.find(x=>x.id===id);
     const mudouRelevante=t.tipo!==base.tipo||t.descricao!==base.descricao
@@ -5191,9 +5201,12 @@ function salvarTx(id){
       ||(t.contaId||null)!==(base.contaId||null)
       ||(t.cartaoId||null)!==(base.cartaoId||null);
     const futuras=mudouRelevante?futurasDaSerie(t):[];
-    if(futuras.length)return confirmarSerie("editar",t,futuras,base);
+    const repetirMais=document.getElementById("f-repeticao")?Math.max(0,parseInt(val("f-repeticao"))||0):0;
+    if(futuras.length){base._repetirMais=repetirMais;return confirmarSerie("editar",t,futuras,base);}
     if(!base.anexoNome)base.anexoNome=t.anexoNome;
     Object.assign(t,base);
+    repetidasGeradas=gerarRepeticoesMenu(t,repetirMais,state.transacoes,uid);
+    state.transacoes.push(...repetidasGeradas);
   }else{
     const parcelas=base.cartaoId&&document.getElementById("f-parcelas")?Math.max(1,parseInt(val("f-parcelas"))||1):1;
     const repetir=parcelas>1?1:Math.max(1,parseInt(val("f-repeticao"))||1);
@@ -5211,6 +5224,7 @@ function salvarTx(id){
     }
   }
   salvar();render();
+  if(repetidasGeradas.length)mostrarToast("✅ Repetição criada: "+repetidasGeradas.length+" lançamento(s) pendente(s), até "+fmtDataBR(repetidasGeradas[repetidasGeradas.length-1].data)+".");
   if(continuar)formTx(null,tipo,null,{origem,quem:base.criadoPor,tags:tags.join(", ")});
   else fecharModal();
 }
@@ -5265,6 +5279,35 @@ function prepararDuplicacaoMenu(t,quando,novoId,hoje){
   if(copia.cartaoId){copia.faturaMes=copia.data.slice(0,7);copia.faturaPaga=false;}
   if(quando==="proximo-mes")copia.pago=false;
   return copia;
+}
+function dataSomarMesesMenu(data,meses){
+  const [ano,mes,dia]=String(data).split("-").map(Number);
+  const alvo=new Date(ano,mes-1+meses,1,12);
+  const ultimoDia=new Date(alvo.getFullYear(),alvo.getMonth()+1,0).getDate();
+  alvo.setDate(Math.min(dia,ultimoDia));
+  return alvo.toISOString().slice(0,10);
+}
+function gerarRepeticoesMenu(t,meses,existentes,novoId){
+  // Repeticao de um lancamento existente: copias mensais pendentes nos
+  // meses seguintes, na mesma serie, pulando mes que a serie ja tem.
+  const qtd=Math.max(0,parseInt(meses)||0);
+  if(!qtd||t.tipo==="pagamento_fatura"||t.parcelaTotal>1)return [];
+  if(!t.serieId)t.serieId=novoId();
+  const mesesOcupados=new Set((existentes||[])
+    .filter(x=>x.serieId&&x.serieId===t.serieId)
+    .map(x=>String(x.data).slice(0,7)));
+  const copias=[];let passo=1;
+  while(copias.length<qtd&&passo<=qtd+24){
+    const data=dataSomarMesesMenu(t.data,passo++);
+    if(mesesOcupados.has(data.slice(0,7)))continue;
+    const copia=JSON.parse(JSON.stringify(t));
+    copia.id=novoId();copia.data=data;copia.pago=false;
+    copia.compraId=null;copia.parcelaNum=null;copia.parcelaTotal=null;
+    copia.antecipadaDe=null;copia.serieId=t.serieId;
+    if(copia.cartaoId){copia.faturaMes=data.slice(0,7);copia.faturaPaga=false;}
+    copias.push(copia);
+  }
+  return copias;
 }
 function prepararTransformacaoMenu(t,novoTipo,ctx){
   ctx=ctx||{};
@@ -5364,6 +5407,10 @@ function menuTxHTML(t,aberto){
     <button role="menuitem" onclick="fecharMenuTx();duplicarTx('${t.id}','hoje')">Hoje</button>
     <button role="menuitem" onclick="fecharMenuTx();duplicarTx('${t.id}','proximo-mes')">No próximo mês</button>
   </div>`:""}
+  <button role="menuitem" aria-haspopup="true" aria-expanded="${aberto==="repetir"}" ${pagamento||t.parcelaTotal>1?"disabled title='Parcelado/pagamento de fatura não repete por aqui'":""} onclick="alternarSubmenuTx('repetir')">Repetição<span class="seta" aria-hidden="true">›</span></button>
+  ${aberto==="repetir"?`<div class="submenu" role="group" aria-label="Repetição mensal">
+    ${[2,3,4,5,6,9,12].map(n=>`<button role="menuitem" onclick="fecharMenuTx();repetirTx('${t.id}',${n})">Repetir por mais ${n} meses</button>`).join("")}
+  </div>`:""}
   <button role="menuitem" aria-haspopup="true" aria-expanded="${aberto==="transformar"}" ${pagamento?"disabled title='Pagamento de fatura não se transforma'":""} onclick="alternarSubmenuTx('transformar')">Transformar em<span class="seta" aria-hidden="true">›</span></button>
   ${aberto==="transformar"?`<div class="submenu" role="group" aria-label="Transformar em">
     ${tipos.map(([k,l,cid])=>`<button role="menuitem" onclick="fecharMenuTx();transformarTx('${t.id}','${k}','${cid||""}')">${esc(l)}</button>`).join("")}
@@ -5422,11 +5469,40 @@ function salvarValorTx(id){
   base.rateio=rateioAjustadoMenu(t.rateio,t.valor,novo);
   aplicarBaseMenuTx(t,base);
 }
+function mostrarToast(msg){
+  const antigo=document.getElementById("toast-app");if(antigo)antigo.remove();
+  const d=document.createElement("div");d.id="toast-app";d.className="toast";
+  d.setAttribute("role","status");d.textContent=msg;document.body.appendChild(d);
+  setTimeout(()=>{if(d.isConnected)d.remove();},4500);
+}
 function duplicarTx(id,quando){
-  const t=state.transacoes.find(x=>x.id===id);if(!t||t.tipo==="pagamento_fatura")return;
+  const indice=state.transacoes.findIndex(x=>x.id===id);
+  const t=state.transacoes[indice];
+  if(!t)return alert("Não encontrei este lançamento para duplicar. Feche e abra o app e tente de novo.");
+  if(t.tipo==="pagamento_fatura")return alert("Pagamento de fatura não se duplica. Duplique as despesas da fatura.");
   const copia=prepararDuplicacaoMenu(t,quando,uid(),hojeISO());
-  state.transacoes.push(copia);salvar();render();
-  if(quando==="proximo-mes")alert("Lançamento duplicado para "+fmtDataBR(copia.data)+" (pendente).");
+  // Logo depois do original: na mesma data, a cópia aparece ao lado dele.
+  state.transacoes.splice(indice+1,0,copia);salvar();
+  // Leva a tela até a cópia (mês/aba/filtro dela) e destaca: duplicar em
+  // silêncio, com a cópia idêntica ou fora do recorte, parecia não funcionar.
+  view="transacoes";mesAtual=copia.data.slice(0,7);busca="";filtroStatus="todos";
+  abaTx=copia.tipo==="receita"?"receitas":copia.tipo==="transferencia"?"transferencias":"despesas";
+  destaqueTxId=copia.id;render();
+  const linha=document.querySelector('[data-tx-id="'+copia.id+'"]');
+  if(linha)linha.scrollIntoView({block:"center",behavior:"smooth"});
+  mostrarToast("✅ Lançamento duplicado: "+copia.descricao+" • "+fmtDataBR(copia.data)+(copia.pago?"":" (pendente)"));
+  setTimeout(()=>{if(destaqueTxId===copia.id){destaqueTxId=null;
+    const l=document.querySelector('[data-tx-id="'+copia.id+'"]');if(l)l.classList.remove("destaque");}},6000);
+}
+function repetirTx(id,meses){
+  const t=state.transacoes.find(x=>x.id===id);
+  if(!t)return alert("Não encontrei este lançamento para repetir.");
+  if(t.tipo==="pagamento_fatura"||t.parcelaTotal>1)
+    return alert("Parcelado/pagamento de fatura não repete por aqui.");
+  const copias=gerarRepeticoesMenu(t,meses,state.transacoes,uid);
+  if(!copias.length)return alert("Nenhuma repetição foi criada.");
+  state.transacoes.push(...copias);salvar();render();
+  mostrarToast("✅ Repetição criada: "+copias.length+" lançamento(s) pendente(s), até "+fmtDataBR(copias[copias.length-1].data)+".");
 }
 function transformarTx(id,novoTipo,cartaoId){
   const t=state.transacoes.find(x=>x.id===id);if(!t)return;
