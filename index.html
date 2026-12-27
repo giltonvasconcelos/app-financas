@@ -405,6 +405,22 @@ html.contraste.tema-areia{--muted:#3d2a1c}
 @keyframes ab-legenda{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes abertura-sai{to{opacity:0;visibility:hidden}}
 @media (prefers-reduced-motion:reduce){.abertura,.abertura *{animation:none!important}.abertura{animation:abertura-sai .2s ease .9s forwards!important}}
+
+/* Bloqueio local do aparelho (v34 local): PIN + biometria WebAuthn.
+   É trava de privacidade da tela, separada do login da conta. */
+.bloqueio-opcoes{display:grid;gap:10px;margin-top:14px}
+.bloqueio-opcao{display:flex;gap:12px;align-items:flex-start;text-align:left;width:100%;background:var(--card2);color:var(--text);border:1px solid rgba(148,184,220,.28);border-radius:18px;padding:16px;min-height:76px}
+.bloqueio-opcao .ic{font-size:1.7rem;line-height:1}.bloqueio-opcao strong{display:block;font-size:1.02rem;margin-bottom:3px}
+.bloqueio-opcao span{color:var(--muted);line-height:1.35}.bloqueio-opcao .selo{display:inline-block;background:#0a785f;color:#fff;border-radius:999px;padding:2px 8px;font-size:.72rem;font-weight:800;margin-left:6px;vertical-align:2px}
+.bloqueio-tela{position:fixed;inset:0;z-index:120;background:radial-gradient(circle at 50% 18%,rgba(20,180,160,.28),transparent 42%),var(--bg);color:var(--text);overflow:auto;padding:28px 18px}
+.bloqueio-caixa{width:min(460px,100%);margin:4vh auto 0;background:var(--card);border:1px solid rgba(148,184,220,.25);border-radius:28px;padding:26px 22px;box-shadow:0 24px 60px rgba(0,0,0,.35);text-align:center}
+.bloqueio-caixa .cadeado{font-size:3rem;line-height:1}.bloqueio-caixa h2{margin:10px 0 6px;font-size:1.65rem}
+.bloqueio-pin{font-size:1.8rem!important;letter-spacing:.45em;text-align:center;font-weight:800}
+.bloqueio-erro{background:#5a2430;color:#ffe1e6;border-radius:14px;padding:11px 13px;margin-top:12px;line-height:1.35}
+.bloqueio-ok{background:#123f35;color:#c9f2e9;border-radius:14px;padding:11px 13px;margin-top:12px;line-height:1.35}
+.bloqueio-codigo{font-size:1.35rem;font-weight:900;letter-spacing:.12em;background:var(--card2);border:1px dashed var(--accent2);border-radius:16px;padding:16px 10px;overflow-wrap:anywhere}
+.bloqueio-status{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.bloqueio-status span{background:var(--card2);border-radius:999px;padding:6px 10px;font-size:.82rem;font-weight:700}
+@media(max-width:520px){.bloqueio-caixa{margin-top:0;padding:22px 16px}.bloqueio-opcao{padding:14px}}
 </style>
 </head>
 <body>
@@ -426,6 +442,7 @@ html.contraste.tema-areia{--muted:#3d2a1c}
 <div id="gaveta-root"></div>
 <button class="fab" id="fab" title="Novo lançamento">+</button>
 <div id="modal-root"></div>
+<div id="bloqueio-root"></div>
 
 <script>
 "use strict";
@@ -1831,7 +1848,7 @@ async function executarLimparAparelho(){
   const s0=syncEstado();
   const sessao=s0.sessao,usuario=s0.usuario,convite=s0.convitePendente;
   const plano=state.plano,termos=state.termosAceitosEm;
-  try{localStorage.removeItem(KEY);localStorage.removeItem(UI_KEY);}catch(e){}
+  try{localStorage.removeItem(KEY);localStorage.removeItem(UI_KEY);localStorage.removeItem("financasBloqueioAparelhoV1");}catch(e){}
   state=estadoVazio();
   state.plano=plano;if(termos)state.termosAceitosEm=termos;
   state.onboardingPendente=!usuario;
@@ -2979,7 +2996,7 @@ async function aparelhoDefinirLimite(){
   }catch(e){alert("Não foi possível aplicar o limite: "+e.message);}
 }
 
-const APP_VERSAO="financas-v33-20261227";
+const APP_VERSAO="financas-v34-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -3397,14 +3414,14 @@ async function syncConfirmarCodigoEmail(email,codigo){
     expiraEm:Date.now()+1000*(sessao.expires_in||3600)};
   if(sessao.user)s.usuario={id:sessao.user.id,email:sessao.user.email};
   try{localStorage.setItem(APARELHO_REATIVAR_KEY,"1");}catch(e){}
-  syncAoEntrar();salvar();syncVerificarDono();instalarAposLogin();
+  syncAoEntrar();salvar();syncVerificarDono();bloqueioRecuperacaoContaConferir();instalarAposLogin();
   return {entrou:true};
 }
 
 /* Instalação após login: discreta, dispensável, sem repetir toda hora. */
 let instalarEvento=null;
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();instalarEvento=e;});
-window.addEventListener("appinstalled",()=>{try{localStorage.setItem("financasInstalado","1");}catch(e){} instalarFechar(false);});
+window.addEventListener("appinstalled",()=>{try{localStorage.setItem("financasInstalado","1");}catch(e){} instalarFechar(false);setTimeout(()=>bloqueioOferecer("instalado"),700);});
 function instalarJa(){return matchMedia("(display-mode: standalone)").matches||navigator.standalone===true||localStorage.getItem("financasInstalado")==="1";}
 function instalarFechar(adiar){document.getElementById("instalar-pop")?.remove();
  if(adiar)try{localStorage.setItem("financasInstalarDepois",String(Date.now()+14*864e5));}catch(e){}}
@@ -3428,7 +3445,530 @@ async function instalarAgora(){if(!instalarEvento)return;instalarEvento.prompt()
  const r=await instalarEvento.userChoice;instalarEvento=null;
  if(r.outcome==="accepted"){try{localStorage.setItem("financasInstalado","1");}catch(e){}instalarFechar(false);}
  else instalarFechar(true);}
-function instalarAposLogin(){setTimeout(instalarMostrar,900);}
+function instalarAposLogin(){if(bloqueioEstaBloqueado()||bloqueioRecuperacaoPendente())return;setTimeout(()=>{if(instalarJa())bloqueioOferecer("login-instalado");else instalarMostrar();},900);}
+
+/* ---------- Bloqueio local deste aparelho: PIN + biometria (v34 local) ----------
+   Pedido de Gilton (27/12/2026): ao instalar/abrir, perguntar se quer criar
+   senha ou ativar a biometria do celular.
+   Desenho honesto:
+   - É trava de PRIVACIDADE da tela neste aparelho/navegador, separada do
+     login da conta (Google/código) e da sincronização. Não troca o login.
+   - Biometria usa WebAuthn (autenticador da plataforma: digital/rosto no
+     Android e iPhone, Windows Hello/Touch ID no PC), com assinatura
+     conferida localmente contra a chave pública guardada. A digital/rosto
+     nunca sai do aparelho e o app não recebe imagem biométrica.
+   - PIN de 6 dígitos é reserva obrigatória (biometria falha, troca de
+     dedo, aparelho sem sensor). PIN e código de recuperação ficam só como
+     hash PBKDF2 com sal — nunca em texto puro, nunca no backup/sync.
+   - Limite declarado: nesta etapa os dados locais NÃO são criptografados;
+     a trava impede o uso casual de quem pega o aparelho desbloqueado, mas
+     quem tem acesso técnico ao perfil do navegador pode contorná-la.
+     Criptografar a base local é fase separada, com migração própria.
+   - Recuperação: código guardado pela pessoa ou entrar de novo na MESMA
+     conta vinculada. Sem isso, só limpar o app neste aparelho. */
+const BLOQUEIO_KEY="financasBloqueioAparelhoV1";
+let bloqueioBloqueado=false,bloqueioSuporteCache=null,bloqueioOcultoEm=0,bloqueioErroAtual="";
+function bloqueioConfig(){
+  try{const c=JSON.parse(localStorage.getItem(BLOQUEIO_KEY)||"null");
+    return c&&typeof c==="object"?c:null;}catch(e){return null;}
+}
+function bloqueioSalvarConfig(c){
+  try{if(c)localStorage.setItem(BLOQUEIO_KEY,JSON.stringify(c));
+      else localStorage.removeItem(BLOQUEIO_KEY);}catch(e){}
+}
+function bloqueioAtivo(){const c=bloqueioConfig();return !!(c&&c.ativo&&c.pin&&c.pin.hash);}
+function bloqueioEstaBloqueado(){return bloqueioBloqueado&&bloqueioAtivo();}
+function bloqueioRecuperacaoPendente(){
+  try{return sessionStorage.getItem("financasBloqueioRecuperacao")==="1";}catch(e){return false;}
+}
+function bloqueioB64(buf){
+  const b=new Uint8Array(buf);let s="";
+  for(let i=0;i<b.length;i+=0x8000)s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));
+  return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function bloqueioDeB64(t){
+  const s=String(t||"").replace(/-/g,"+").replace(/_/g,"/");
+  const bin=atob(s+"=".repeat((4-s.length%4)%4));
+  return Uint8Array.from(bin,c=>c.charCodeAt(0));
+}
+function bloqueioAleatorio(n){const b=new Uint8Array(n);crypto.getRandomValues(b);return b;}
+async function bloqueioHashSegredo(segredo,salB64,iter){
+  const chave=await crypto.subtle.importKey("raw",new TextEncoder().encode(String(segredo)),
+    "PBKDF2",false,["deriveBits"]);
+  const bits=await crypto.subtle.deriveBits(
+    {name:"PBKDF2",hash:"SHA-256",salt:bloqueioDeB64(salB64),iterations:iter||210000},chave,256);
+  return bloqueioB64(bits);
+}
+async function bloqueioNovoSegredo(segredo){
+  const sal=bloqueioB64(bloqueioAleatorio(16)),iter=210000;
+  return {sal,iter,hash:await bloqueioHashSegredo(segredo,sal,iter)};
+}
+async function bloqueioConfereSegredo(segredo,guardado){
+  if(!guardado||!guardado.hash)return false;
+  const h=await bloqueioHashSegredo(segredo,guardado.sal,guardado.iter);
+  if(h.length!==guardado.hash.length)return false;
+  let dif=0;for(let i=0;i<h.length;i++)dif|=h.charCodeAt(i)^guardado.hash.charCodeAt(i);
+  return dif===0;
+}
+function bloqueioCodigoRecuperacaoNovo(){
+  const letras="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";let bruto="";
+  const b=bloqueioAleatorio(12);
+  for(let i=0;i<12;i++)bruto+=letras[b[i]%letras.length];
+  return bruto.slice(0,4)+"-"+bruto.slice(4,8)+"-"+bruto.slice(8,12);
+}
+const bloqueioNormalizaCodigo=c=>String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+async function bloqueioSuporte(){
+  if(bloqueioSuporteCache)return bloqueioSuporteCache;
+  let ok=false,motivo="";
+  try{
+    if(!window.isSecureContext)motivo="precisa de endereço seguro (https)";
+    else if(!window.PublicKeyCredential||!navigator.credentials)motivo="navegador sem WebAuthn";
+    else ok=await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+    if(!ok&&!motivo)motivo="sem biometria/PIN do aparelho disponível neste navegador";
+  }catch(e){motivo="não foi possível conferir a biometria neste aparelho";}
+  bloqueioSuporteCache={ok,motivo};
+  return bloqueioSuporteCache;
+}
+function bloqueioNomeBiometria(){
+  const ua=navigator.userAgent||"";
+  if(/iphone|ipad|ipod/i.test(ua))return "Face ID / Touch ID";
+  if(/android/i.test(ua))return "Digital / rosto do celular";
+  if(/windows/i.test(ua))return "Windows Hello";
+  if(/macintosh|mac os/i.test(ua))return "Touch ID / senha do Mac";
+  return "Biometria deste aparelho";
+}
+/* --- WebAuthn local: criar e conferir assinatura no próprio aparelho --- */
+async function bloqueioCriarCredencial(){
+  const u=usuarioAtualSync();
+  const userId=bloqueioAleatorio(16);
+  const cred=await navigator.credentials.create({publicKey:{
+    challenge:bloqueioAleatorio(32),
+    rp:{name:"Finanças Casa e Negócio"},
+    user:{id:userId,name:(u&&u.email)||"este-aparelho",
+      displayName:(u&&u.email)||"Finanças Casa e Negócio — este aparelho"},
+    pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],
+    authenticatorSelection:{authenticatorAttachment:"platform",
+      residentKey:"discouraged",userVerification:"required"},
+    attestation:"none",timeout:60000
+  }});
+  if(!cred||!cred.response||!cred.response.getPublicKey)
+    throw new Error("o aparelho não devolveu a chave pública da biometria");
+  const alg=cred.response.getPublicKeyAlgorithm();
+  if(alg!==-7&&alg!==-257)throw new Error("algoritmo de biometria não suportado ("+alg+")");
+  return {credentialId:bloqueioB64(cred.rawId),
+    publicKey:bloqueioB64(cred.response.getPublicKey()),alg,
+    transports:(cred.response.getTransports?cred.response.getTransports():[])||["internal"],
+    rpId:location.hostname,criadoEm:new Date().toISOString()};
+}
+function bloqueioAssinaturaES256ParaRaw(der){
+  // WebAuthn entrega ECDSA em DER; WebCrypto espera r||s (32+32 bytes).
+  const b=new Uint8Array(der);let i=0;
+  if(b[i++]!==0x30)throw new Error("assinatura inválida");
+  let len=b[i++];if(len&0x80){const n=len&0x7f;i+=n;}
+  const inteiro=()=>{
+    if(b[i++]!==0x02)throw new Error("assinatura inválida");
+    const l=b[i++];let v=b.subarray(i,i+l);i+=l;
+    while(v.length>32&&v[0]===0)v=v.subarray(1);
+    const out=new Uint8Array(32);out.set(v,32-v.length);return out;
+  };
+  const r=inteiro(),s=inteiro(),raw=new Uint8Array(64);
+  raw.set(r,0);raw.set(s,32);return raw;
+}
+async function bloqueioDesbloquearBiometria(){
+  const c=bloqueioConfig();
+  if(!c||!c.webauthn)throw new Error("biometria não ativada neste aparelho");
+  const desafio=bloqueioAleatorio(32);
+  const cred=await navigator.credentials.get({publicKey:{
+    challenge:desafio,rpId:c.webauthn.rpId||location.hostname,
+    allowCredentials:[{type:"public-key",id:bloqueioDeB64(c.webauthn.credentialId),
+      transports:c.webauthn.transports&&c.webauthn.transports.length?c.webauthn.transports:["internal"]}],
+    userVerification:"required",timeout:60000
+  }});
+  if(!cred||!cred.response)throw new Error("biometria cancelada");
+  const dadosCliente=JSON.parse(new TextDecoder().decode(cred.response.clientDataJSON));
+  if(dadosCliente.type!=="webauthn.get"||dadosCliente.challenge!==bloqueioB64(desafio)||
+     dadosCliente.origin!==location.origin)
+    throw new Error("resposta da biometria não confere (desafio/origem)");
+  const authData=new Uint8Array(cred.response.authenticatorData);
+  const rpHash=new Uint8Array(await crypto.subtle.digest("SHA-256",
+    new TextEncoder().encode(c.webauthn.rpId||location.hostname)));
+  for(let i=0;i<32;i++)if(authData[i]!==rpHash[i])throw new Error("biometria de outro endereço");
+  const flags=authData[32];
+  if(!(flags&0x01)||!(flags&0x04))
+    throw new Error("o aparelho não confirmou presença + biometria/PIN");
+  const hashCliente=await crypto.subtle.digest("SHA-256",cred.response.clientDataJSON);
+  const assinado=new Uint8Array(authData.length+32);
+  assinado.set(authData,0);assinado.set(new Uint8Array(hashCliente),authData.length);
+  const ehES=c.webauthn.alg===-7;
+  const chave=await crypto.subtle.importKey("spki",bloqueioDeB64(c.webauthn.publicKey),
+    ehES?{name:"ECDSA",namedCurve:"P-256"}:{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},
+    false,["verify"]);
+  const assinatura=ehES?bloqueioAssinaturaES256ParaRaw(cred.response.signature)
+    :new Uint8Array(cred.response.signature);
+  const ok=await crypto.subtle.verify(
+    ehES?{name:"ECDSA",hash:"SHA-256"}:{name:"RSASSA-PKCS1-v1_5"},
+    chave,assinatura,assinado);
+  if(!ok)throw new Error("assinatura da biometria não confere");
+  return true;
+}
+/* --- Oferta ao instalar / primeira abertura instalada --- */
+async function bloqueioOferecer(origem){
+  const c=bloqueioConfig();
+  if(bloqueioAtivo()||bloqueioEstaBloqueado())return;
+  if(c&&c.adiadoAte&&Date.now()<c.adiadoAte&&origem!=="manual")return;
+  if(document.getElementById("modal-root")&&document.getElementById("modal-root").innerHTML)return;
+  const sup=await bloqueioSuporte();
+  abrirModal(`<h2>🔐 Proteger este aparelho?</h2>
+  <p class="muted">Quem pegar este celular/computador desbloqueado consegue abrir suas contas. Você pode pedir <strong style="color:#fff">${esc(bloqueioNomeBiometria())}</strong> ou um <strong style="color:#fff">PIN de 6 dígitos</strong> ao abrir o app.</p>
+  <p class="muted">Isto é só a trava <strong style="color:#fff">deste aparelho</strong> — não muda seu login da conta (Google/código) nem a sincronização. A biometria nunca sai do aparelho.</p>
+  <div class="bloqueio-opcoes">
+    ${sup.ok?`<button class="bloqueio-opcao" onclick="bloqueioFormAtivar('biometria')"><span class="ic">👆</span><span><strong>${esc(bloqueioNomeBiometria())}<span class="selo">recomendado</span></strong><span>Abre com sua digital/rosto. Você também cria um PIN de reserva, para quando a biometria falhar.</span></span></button>`
+      :`<div class="aviso">👆 Biometria indisponível aqui: ${esc(sup.motivo)}. No Android use o Chrome; no iPhone, o Safari instalado na Tela de Início; no PC, Windows Hello/Touch ID. O PIN funciona em qualquer aparelho.</div>`}
+    <button class="bloqueio-opcao" onclick="bloqueioFormAtivar('pin')"><span class="ic">🔢</span><span><strong>Criar PIN de 6 dígitos</strong><span>Sem biometria: o app pede o PIN ao abrir e ao voltar depois de um tempo.</span></span></button>
+  </div>
+  <button class="btn sec" onclick="bloqueioAdiar()">Agora não — lembrar em 14 dias</button>
+  <p class="muted" style="font-size:.82rem">Dá para ativar depois em Conta e sincronização → Bloqueio deste aparelho.</p>`);
+}
+function bloqueioAdiar(){
+  const c=bloqueioConfig()||{};
+  c.perguntadoEm=new Date().toISOString();c.adiadoAte=Date.now()+14*864e5;
+  bloqueioSalvarConfig(c);fecharModal();
+}
+function bloqueioOferecerNaAbertura(){
+  if(bloqueioAtivo()||bloqueioEstaBloqueado())return;
+  if(!instalarJa())return; // no navegador, a oferta fica nos ajustes (sem nag)
+  bloqueioOferecer("abertura-instalado");
+}
+function bloqueioFormAtivar(metodo){
+  abrirModal(`<h2>${metodo==="biometria"?"👆 Ativar "+esc(bloqueioNomeBiometria()):"🔢 Criar PIN deste aparelho"}</h2>
+  <p class="muted">${metodo==="biometria"
+    ?"Primeiro crie o PIN de reserva. Depois o aparelho pede sua digital/rosto uma vez para ativar."
+    :"Este PIN vale só neste aparelho/navegador. Não é a senha do Google nem do banco."}</p>
+  <label>PIN de 6 dígitos<input id="bloqueio-pin1" class="bloqueio-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" placeholder="••••••"></label>
+  <label>Repita o PIN<input id="bloqueio-pin2" class="bloqueio-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" placeholder="••••••"></label>
+  <label>Bloquear ao voltar para o app
+    <select id="bloqueio-tempo">
+      <option value="0">Imediatamente</option>
+      <option value="1" selected>Depois de 1 minuto fora</option>
+      <option value="5">Depois de 5 minutos fora</option>
+      <option value="15">Depois de 15 minutos fora</option>
+    </select></label>
+  <div id="bloqueio-form-erro"></div>
+  <button class="btn" onclick="bloqueioAtivar('${metodo}')">${metodo==="biometria"?"Criar PIN e ativar biometria":"Ativar bloqueio com PIN"}</button>
+  <button class="btn sec" onclick="bloqueioOferecer('manual')">Voltar</button>`);
+  setTimeout(()=>{const i=document.getElementById("bloqueio-pin1");if(i)i.focus();},60);
+}
+async function bloqueioAtivar(metodo){
+  const erro=document.getElementById("bloqueio-form-erro");
+  const pin=(document.getElementById("bloqueio-pin1")||{}).value||"";
+  const pin2=(document.getElementById("bloqueio-pin2")||{}).value||"";
+  const tempo=parseInt((document.getElementById("bloqueio-tempo")||{}).value,10);
+  const falhar=m=>{if(erro)erro.innerHTML=`<div class="bloqueio-erro">${esc(m)}</div>`;};
+  if(!/^\d{6}$/.test(pin))return falhar("O PIN precisa ter exatamente 6 dígitos.");
+  if(pin!==pin2)return falhar("Os dois PINs não são iguais. Confira e tente de novo.");
+  if(/^(012345|123456|654321|111111|000000)$/.test(pin))
+    return falhar("Esse PIN é fácil demais de adivinhar. Escolha outro.");
+  let webauthn=null;
+  if(metodo==="biometria"){
+    try{webauthn=await bloqueioCriarCredencial();}
+    catch(e){
+      if(!confirm("A biometria não foi ativada ("+(e&&e.message||e)+").\n\nAtivar só com o PIN de 6 dígitos?"))return;
+    }
+  }
+  const codigo=bloqueioCodigoRecuperacaoNovo();
+  const u=usuarioAtualSync();
+  bloqueioSalvarConfig({
+    ativo:true,metodo:webauthn?"biometria+pin":"pin",
+    pin:await bloqueioNovoSegredo(pin),
+    recuperacao:await bloqueioNovoSegredo(bloqueioNormalizaCodigo(codigo)),
+    webauthn,tempoMin:isNaN(tempo)?1:tempo,
+    contaId:u?u.id:null,contaEmail:u?u.email||"":"",
+    tentativas:0,bloqueadoAte:0,criadoEm:new Date().toISOString()
+  });
+  bloqueioBloqueado=false;
+  abrirModal(`<h2>✅ Bloqueio ativado neste aparelho</h2>
+  <p class="muted">${webauthn?"Ao abrir, use <strong style=\"color:#fff\">"+esc(bloqueioNomeBiometria())+"</strong> ou o PIN.":"Ao abrir, digite seu PIN de 6 dígitos."}</p>
+  <p><strong>Guarde o código de recuperação</strong> fora do celular (papel ou gerenciador de senhas). Ele destrava se você esquecer o PIN e a biometria falhar. Ele não aparece de novo.</p>
+  <div class="bloqueio-codigo" id="bloqueio-codigo">${codigo}</div>
+  <button class="btn sec" onclick="bloqueioCopiarCodigo()">📋 Copiar código</button>
+  <button class="btn" onclick="fecharModal();render()">Guardei — concluir</button>
+  <p class="muted" style="font-size:.82rem">Limite honesto: é trava da tela contra uso casual. Nesta etapa os dados locais ainda não são criptografados.</p>`);
+}
+async function bloqueioCopiarCodigo(){
+  const el=document.getElementById("bloqueio-codigo");
+  const codigo=el?el.textContent.trim():"";
+  try{await navigator.clipboard.writeText(codigo);alert("Código copiado. Guarde fora deste aparelho.");}
+  catch(e){alert("Copie manualmente: "+codigo);}
+}
+/* --- Tela de bloqueio --- */
+function bloqueioPrepararAbertura(){
+  if(bloqueioAtivo()&&!bloqueioRecuperacaoPendente()){
+    bloqueioBloqueado=true;bloqueioMostrarTela();
+  }
+}
+function bloqueioMostrarTela(mensagem){
+  const c=bloqueioConfig()||{};
+  const espera=c.bloqueadoAte&&Date.now()<c.bloqueadoAte
+    ?Math.ceil((c.bloqueadoAte-Date.now())/1000):0;
+  const root=document.getElementById("bloqueio-root");if(!root)return;
+  root.innerHTML=`<section class="bloqueio-tela" role="dialog" aria-modal="true" aria-label="Aplicativo bloqueado neste aparelho">
+   <div class="bloqueio-caixa">
+    <div class="cadeado" aria-hidden="true">🔐</div>
+    <h2>Finanças Casa e Negócio</h2>
+    <p class="muted">Bloqueado neste aparelho${c.contaEmail?` • conta ${esc(c.contaEmail)}`:""}<br>Desbloqueie para ver suas contas.</p>
+    ${mensagem?`<div class="bloqueio-erro">${esc(mensagem)}</div>`:""}
+    ${c.webauthn?`<button class="btn" onclick="bloqueioTentarBiometria()">👆 Usar ${esc(bloqueioNomeBiometria())}</button>
+    <p class="muted" style="margin:12px 0 2px">ou digite o PIN</p>`:""}
+    <label style="text-align:left">PIN de 6 dígitos
+      <input id="bloqueio-pin" class="bloqueio-pin" type="password" inputmode="numeric"
+        autocomplete="current-password" maxlength="6" placeholder="••••••"
+        ${espera?"disabled":""} onkeydown="if(event.key==='Enter')bloqueioTentarPin()"></label>
+    <button class="btn ${c.webauthn?"sec":""}" ${espera?"disabled style='opacity:.5'":""}
+      onclick="bloqueioTentarPin()">${espera?`Aguarde ${espera}s para tentar de novo`:"Desbloquear com PIN"}</button>
+    <button class="btn sec" onclick="bloqueioFormRecuperacao()">Esqueci o PIN</button>
+    <p class="muted" style="font-size:.82rem">A biometria e o PIN são só deste aparelho. Seu login da conta continua o mesmo.</p>
+   </div></section>`;
+  setTimeout(()=>{const i=document.getElementById("bloqueio-pin");if(i&&!c.webauthn)i.focus();},80);
+}
+function bloqueioDestravar(){
+  bloqueioBloqueado=false;bloqueioErroAtual="";
+  const c=bloqueioConfig();
+  if(c&&(c.tentativas||c.bloqueadoAte)){c.tentativas=0;c.bloqueadoAte=0;bloqueioSalvarConfig(c);}
+  const root=document.getElementById("bloqueio-root");if(root)root.innerHTML="";
+  render();
+  if(SYNC_ATIVO&&syncPodeSincronizar())syncAgora();
+}
+async function bloqueioTentarPin(){
+  const c=bloqueioConfig();if(!c)return;
+  if(c.bloqueadoAte&&Date.now()<c.bloqueadoAte)
+    return bloqueioMostrarTela("Muitas tentativas. Aguarde um pouco e tente de novo.");
+  const pin=(document.getElementById("bloqueio-pin")||{}).value||"";
+  if(await bloqueioConfereSegredo(pin,c.pin))return bloqueioDestravar();
+  c.tentativas=(c.tentativas||0)+1;
+  if(c.tentativas>=10)c.bloqueadoAte=Date.now()+5*60*1000;
+  else if(c.tentativas>=5)c.bloqueadoAte=Date.now()+30*1000;
+  bloqueioSalvarConfig(c);
+  bloqueioMostrarTela("PIN incorreto."+(c.tentativas>=5?" Novas tentativas ficam pausadas por segurança.":""));
+}
+async function bloqueioTentarBiometria(){
+  try{await bloqueioDesbloquearBiometria();bloqueioDestravar();}
+  catch(e){bloqueioMostrarTela("Biometria não confirmada ("+(e&&e.message||e)+"). Use o PIN de 6 dígitos.");}
+}
+function bloqueioBloquearAgora(){
+  if(!bloqueioAtivo())return;
+  fecharModal();bloqueioBloqueado=true;bloqueioMostrarTela();
+}
+document.addEventListener("visibilitychange",()=>{
+  if(!bloqueioAtivo())return;
+  if(document.visibilityState==="hidden"){bloqueioOcultoEm=Date.now();return;}
+  const c=bloqueioConfig(),tempo=(c&&c.tempoMin!=null?c.tempoMin:1)*60*1000;
+  if(!bloqueioBloqueado&&bloqueioOcultoEm&&Date.now()-bloqueioOcultoEm>=tempo){
+    bloqueioBloqueado=true;bloqueioMostrarTela();
+  }
+  bloqueioOcultoEm=0;
+});
+/* --- Recuperação: código ou mesma conta --- */
+function bloqueioFormRecuperacao(){
+  const c=bloqueioConfig()||{};
+  const root=document.getElementById("bloqueio-root");if(!root)return;
+  root.innerHTML=`<section class="bloqueio-tela" role="dialog" aria-modal="true" aria-label="Recuperar acesso neste aparelho">
+   <div class="bloqueio-caixa">
+    <div class="cadeado" aria-hidden="true">🆘</div>
+    <h2>Esqueci o PIN</h2>
+    <p class="muted">Use o <strong style="color:#fff">código de recuperação</strong> que você guardou ao ativar${c.contaEmail?`, ou entre de novo na <strong style="color:#fff">mesma conta</strong> (${esc(c.contaEmail)})`:""}.</p>
+    <label style="text-align:left">Código de recuperação
+      <input id="bloqueio-rec-codigo" autocomplete="off" placeholder="XXXX-XXXX-XXXX"
+        style="text-align:center;font-weight:800;letter-spacing:.08em"></label>
+    <button class="btn" onclick="bloqueioTentarCodigo()">Desbloquear com o código</button>
+    ${c.contaEmail?`<button class="btn sec" onclick="bloqueioRecuperarGoogle()">Entrar de novo com Google (mesma conta)</button>
+    <label style="text-align:left">Ou código por e-mail para ${esc(c.contaEmail)}
+      <input id="bloqueio-rec-email-codigo" inputmode="numeric" autocomplete="one-time-code" placeholder="código recebido"></label>
+    <button class="btn sec" onclick="bloqueioRecuperarEnviarEmail()">Enviar código para meu e-mail</button>
+    <button class="btn sec" onclick="bloqueioRecuperarConfirmarEmail()">Confirmar código do e-mail</button>`:""}
+    <div id="bloqueio-rec-erro"></div>
+    <button class="btn sec" onclick="bloqueioMostrarTela()">Voltar</button>
+    <p class="muted" style="font-size:.82rem">Sem código e sem a mesma conta, o caminho é limpar o app neste aparelho pelo navegador e entrar de novo: o que já sincronizou volta da conta; o que só existia aqui se perde.</p>
+   </div></section>`;
+}
+async function bloqueioTentarCodigo(){
+  const c=bloqueioConfig();
+  const codigo=(document.getElementById("bloqueio-rec-codigo")||{}).value||"";
+  if(c&&await bloqueioConfereSegredo(bloqueioNormalizaCodigo(codigo),c.recuperacao)){
+    bloqueioDestravar();
+    setTimeout(()=>bloqueioFormTrocarPin(true),150);
+    return;
+  }
+  const e=document.getElementById("bloqueio-rec-erro");
+  if(e)e.innerHTML=`<div class="bloqueio-erro">Código de recuperação incorreto.</div>`;
+}
+function bloqueioRecuperarGoogle(){
+  try{sessionStorage.setItem("financasBloqueioRecuperacao","1");}catch(e){}
+  syncEntrarGoogle();
+}
+async function bloqueioRecuperarEnviarEmail(){
+  const c=bloqueioConfig()||{};
+  const e=document.getElementById("bloqueio-rec-erro");
+  try{await syncEnviarCodigoEmail(c.contaEmail);
+    if(e)e.innerHTML=`<div class="bloqueio-ok">Código enviado para ${esc(c.contaEmail)}. Digite acima e confirme.</div>`;
+  }catch(err){if(e)e.innerHTML=`<div class="bloqueio-erro">Não foi possível enviar: ${esc(err.message)}</div>`;}
+}
+async function bloqueioRecuperarConfirmarEmail(){
+  const c=bloqueioConfig()||{};
+  const codigo=(document.getElementById("bloqueio-rec-email-codigo")||{}).value||"";
+  try{sessionStorage.setItem("financasBloqueioRecuperacao","1");}catch(e){}
+  try{await syncConfirmarCodigoEmail(c.contaEmail,codigo);}
+  catch(err){
+    try{sessionStorage.removeItem("financasBloqueioRecuperacao");}catch(e){}
+    const e=document.getElementById("bloqueio-rec-erro");
+    if(e)e.innerHTML=`<div class="bloqueio-erro">${esc(err.message)}</div>`;
+  }
+}
+function bloqueioRecuperacaoContaConferir(){
+  if(!bloqueioRecuperacaoPendente())return;
+  try{sessionStorage.removeItem("financasBloqueioRecuperacao");}catch(e){}
+  const c=bloqueioConfig(),u=usuarioAtualSync();
+  if(!c||!u)return;
+  const mesma=(c.contaId&&u.id===c.contaId)||
+    (c.contaEmail&&u.email&&u.email.toLowerCase()===c.contaEmail.toLowerCase());
+  if(mesma){
+    bloqueioDestravar();
+    setTimeout(()=>bloqueioFormTrocarPin(true),150);
+  }else if(bloqueioAtivo()){
+    bloqueioBloqueado=true;
+    bloqueioMostrarTela("Você entrou numa conta diferente da vinculada a este bloqueio. Use o PIN, o código de recuperação ou entre na conta certa.");
+  }
+}
+/* --- Ajustes em Conta e sincronização --- */
+function bloqueioHTML(){
+  const c=bloqueioConfig(),ativo=bloqueioAtivo(),u=usuarioAtualSync();
+  const tempo=c&&c.tempoMin!=null?c.tempoMin:1;
+  return `<div class="card"><h3 style="margin-top:0">🔐 Bloqueio deste aparelho</h3>
+  ${ativo?`<p class="muted">Ativo neste aparelho/navegador. Ao abrir, pede ${c.webauthn?`<strong style="color:#fff">${esc(bloqueioNomeBiometria())}</strong> ou `:""}<strong style="color:#fff">PIN de 6 dígitos</strong>. Não muda o login da conta.</p>
+  <div class="bloqueio-status"><span>${c.webauthn?"👆 Biometria ativada":"🔢 Só PIN"}</span>
+  <span>⏱️ ${tempo===0?"Bloqueia ao sair":`Bloqueia após ${tempo} min fora`}</span>
+  <span>${c.contaEmail?"🆘 Recuperação: código ou "+esc(c.contaEmail):"🆘 Recuperação: código guardado"}</span></div>
+  <label style="margin-top:12px">Bloquear ao voltar para o app
+    <select onchange="bloqueioDefinirTempo(this.value)">
+      <option value="0" ${tempo===0?"selected":""}>Imediatamente</option>
+      <option value="1" ${tempo===1?"selected":""}>Depois de 1 minuto fora</option>
+      <option value="5" ${tempo===5?"selected":""}>Depois de 5 minutos fora</option>
+      <option value="15" ${tempo===15?"selected":""}>Depois de 15 minutos fora</option>
+    </select></label>
+  <button class="btn sec" onclick="bloqueioBloquearAgora()">🔒 Bloquear agora</button>
+  <button class="btn sec" onclick="bloqueioFormTrocarPin(false)">🔢 Trocar PIN</button>
+  ${c.webauthn?`<button class="btn sec" onclick="bloqueioFormRemoverBiometria()">👆 Remover biometria deste aparelho</button>`
+    :`<button class="btn sec" id="bloqueio-btn-biometria" onclick="bloqueioFormAdicionarBiometria()">👆 Ativar ${esc(bloqueioNomeBiometria())}</button>
+      <p class="muted" id="bloqueio-suporte" style="font-size:.85rem">Conferindo se este aparelho oferece biometria…</p>`}
+  ${u&&(!c.contaId||c.contaId!==u.id)?`<button class="btn sec" onclick="bloqueioFormVincularConta()">🆘 Vincular conta atual (${esc(u.email||"")}) à recuperação</button>`:""}
+  <button class="btn danger" onclick="bloqueioFormDesativar()">Desativar bloqueio deste aparelho</button>`
+  :`<p class="muted">Desativado. Quem pegar este aparelho desbloqueado abre suas contas. Ative para pedir <strong style="color:#fff">${esc(bloqueioNomeBiometria())}</strong> ou <strong style="color:#fff">PIN de 6 dígitos</strong> ao abrir — só neste aparelho, sem mudar o login da conta.</p>
+  <p class="muted" id="bloqueio-suporte" style="font-size:.85rem">Conferindo se este aparelho oferece biometria…</p>
+  <button class="btn" onclick="bloqueioOferecer('manual')">🔐 Ativar bloqueio deste aparelho</button>`}
+  <p class="muted" style="font-size:.82rem">Limite honesto: trava da tela contra uso casual; os dados locais ainda não são criptografados nesta etapa.</p></div>`;
+}
+function bloqueioPosRender(){
+  const el=document.getElementById("bloqueio-suporte");
+  if(!el)return;
+  bloqueioSuporte().then(sup=>{
+    const atual=document.getElementById("bloqueio-suporte");
+    if(atual)atual.textContent=sup.ok
+      ?"👆 Este aparelho oferece "+bloqueioNomeBiometria()+" pelo navegador (WebAuthn)."
+      :"👆 Biometria indisponível aqui: "+sup.motivo+". O PIN funciona normalmente.";
+    const btn=document.getElementById("bloqueio-btn-biometria");
+    if(btn&&!sup.ok){btn.disabled=true;btn.style.opacity=".5";}
+  }).catch(()=>{});
+}
+function bloqueioDefinirTempo(v){
+  const c=bloqueioConfig();if(!c)return;
+  c.tempoMin=parseInt(v,10)||0;bloqueioSalvarConfig(c);render();
+}
+function bloqueioFormTrocarPin(recuperado){
+  abrirModal(`<h2>🔢 ${recuperado?"Crie um PIN novo":"Trocar PIN deste aparelho"}</h2>
+  ${recuperado?`<p class="muted">Você recuperou o acesso. Crie um PIN novo agora — o código de recuperação antigo continua valendo.</p>`
+    :`<label>PIN atual<input id="bloqueio-pin-atual" class="bloqueio-pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" placeholder="••••••"></label>`}
+  <label>PIN novo de 6 dígitos<input id="bloqueio-pin-novo1" class="bloqueio-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" placeholder="••••••"></label>
+  <label>Repita o PIN novo<input id="bloqueio-pin-novo2" class="bloqueio-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" placeholder="••••••"></label>
+  <div id="bloqueio-form-erro"></div>
+  <button class="btn" onclick="bloqueioTrocarPin(${recuperado?"true":"false"})">Salvar PIN novo</button>
+  <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
+}
+async function bloqueioTrocarPin(recuperado){
+  const c=bloqueioConfig(),erro=document.getElementById("bloqueio-form-erro");
+  const falhar=m=>{if(erro)erro.innerHTML=`<div class="bloqueio-erro">${esc(m)}</div>`;};
+  if(!c)return falhar("Bloqueio não encontrado neste aparelho.");
+  if(!recuperado){
+    const atual=(document.getElementById("bloqueio-pin-atual")||{}).value||"";
+    if(!await bloqueioConfereSegredo(atual,c.pin))return falhar("PIN atual incorreto.");
+  }
+  const p1=(document.getElementById("bloqueio-pin-novo1")||{}).value||"";
+  const p2=(document.getElementById("bloqueio-pin-novo2")||{}).value||"";
+  if(!/^\d{6}$/.test(p1))return falhar("O PIN novo precisa ter exatamente 6 dígitos.");
+  if(p1!==p2)return falhar("Os dois PINs novos não são iguais.");
+  c.pin=await bloqueioNovoSegredo(p1);c.tentativas=0;c.bloqueadoAte=0;
+  bloqueioSalvarConfig(c);fecharModal();render();
+  alert("✅ PIN deste aparelho atualizado.");
+}
+function bloqueioFormPinConfirmar(titulo,texto,acao){
+  abrirModal(`<h2>${titulo}</h2><p class="muted">${texto}</p>
+  <label>Digite seu PIN de 6 dígitos<input id="bloqueio-pin-confirma" class="bloqueio-pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" placeholder="••••••"></label>
+  <div id="bloqueio-form-erro"></div>
+  <button class="btn" onclick="${acao}">Confirmar com PIN</button>
+  <button class="btn sec" onclick="fecharModal()">Cancelar</button>`);
+}
+async function bloqueioPinConfirmado(){
+  const c=bloqueioConfig();
+  const pin=(document.getElementById("bloqueio-pin-confirma")||{}).value||"";
+  if(c&&await bloqueioConfereSegredo(pin,c.pin))return true;
+  const e=document.getElementById("bloqueio-form-erro");
+  if(e)e.innerHTML=`<div class="bloqueio-erro">PIN incorreto.</div>`;
+  return false;
+}
+function bloqueioFormAdicionarBiometria(){
+  bloqueioFormPinConfirmar("👆 Ativar "+esc(bloqueioNomeBiometria()),
+    "Confirme o PIN e depois o aparelho pede sua digital/rosto uma vez.","bloqueioAdicionarBiometria()");
+}
+async function bloqueioAdicionarBiometria(){
+  if(!await bloqueioPinConfirmado())return;
+  try{
+    const c=bloqueioConfig();c.webauthn=await bloqueioCriarCredencial();
+    c.metodo="biometria+pin";bloqueioSalvarConfig(c);
+    fecharModal();render();alert("✅ Biometria ativada neste aparelho.");
+  }catch(e){alert("Biometria não ativada: "+(e&&e.message||e));}
+}
+function bloqueioFormRemoverBiometria(){
+  bloqueioFormPinConfirmar("👆 Remover biometria",
+    "O app volta a pedir só o PIN neste aparelho. A credencial guardada aqui é apagada; se o sistema sincronizou a passkey, remova também no gerenciador de senhas do aparelho.",
+    "bloqueioRemoverBiometria()");
+}
+async function bloqueioRemoverBiometria(){
+  if(!await bloqueioPinConfirmado())return;
+  const c=bloqueioConfig();c.webauthn=null;c.metodo="pin";
+  bloqueioSalvarConfig(c);fecharModal();render();
+  alert("Biometria removida deste aparelho. O PIN continua ativo.");
+}
+function bloqueioFormVincularConta(){
+  const u=usuarioAtualSync();
+  bloqueioFormPinConfirmar("🆘 Vincular conta à recuperação",
+    "Se esquecer o PIN, entrar de novo em "+esc(u?u.email||"":"")+" destrava este aparelho. Confirme o PIN para vincular.",
+    "bloqueioVincularConta()");
+}
+async function bloqueioVincularConta(){
+  if(!await bloqueioPinConfirmado())return;
+  const c=bloqueioConfig(),u=usuarioAtualSync();
+  if(c&&u){c.contaId=u.id;c.contaEmail=u.email||"";bloqueioSalvarConfig(c);}
+  fecharModal();render();alert("✅ Conta vinculada à recuperação deste aparelho.");
+}
+function bloqueioFormDesativar(){
+  bloqueioFormPinConfirmar("Desativar bloqueio",
+    "Quem pegar este aparelho desbloqueado volta a abrir suas contas sem PIN/biometria.",
+    "bloqueioDesativar()");
+}
+async function bloqueioDesativar(){
+  if(!await bloqueioPinConfirmado())return;
+  bloqueioSalvarConfig(null);bloqueioBloqueado=false;
+  fecharModal();render();alert("Bloqueio deste aparelho desativado.");
+}
+
 
 let syncErroRetorno="";
 function syncCapturarSessao(){
@@ -3448,21 +3988,21 @@ function syncCapturarSessao(){
   try{localStorage.setItem(APARELHO_REATIVAR_KEY,"1");}catch(e){}
   syncAoEntrar();
   history.replaceState(null,"",location.pathname);
-  salvar();instalarAposLogin();
+  salvar();bloqueioRecuperacaoContaConferir();instalarAposLogin();
   return true;
 }
 if(typeof window!=="undefined"){
-  window.addEventListener("online",()=>{if(syncPodeSincronizar())syncAgora();});
+  window.addEventListener("online",()=>{if(!bloqueioEstaBloqueado()&&syncPodeSincronizar())syncAgora();});
   document.addEventListener("visibilitychange",()=>{
     if(!SYNC_ATIVO||!syncPodeSincronizar())return;
     // Abrir/voltar ao app sincroniza; ao sair para segundo plano, tenta
     // enviar a fila antes de o Android encerrar o PWA (melhor esforço).
-    if(document.visibilityState==="visible")syncAgora();
+    if(document.visibilityState==="visible"&&!bloqueioEstaBloqueado())syncAgora();
     else if(syncEstado().fila.length)syncAgora();
   });
   setInterval(()=>{
     const s=syncEstado();
-    if(SYNC_ATIVO&&navigator.onLine&&syncPodeSincronizar()&&syncFilaAtiva().length)syncAgora();
+    if(SYNC_ATIVO&&navigator.onLine&&!bloqueioEstaBloqueado()&&syncPodeSincronizar()&&syncFilaAtiva().length)syncAgora();
   },60000);
 }
 
@@ -3604,7 +4144,7 @@ function viewEntrada(){
       <button class="btn" onclick="simEntrada('dentro')">Simular reconectar</button>
     </div>`;
   }
-  return `${headerPerfil()}<h2>👤 Conta e sincronização</h2>${selo}${conviteBannerHTML()}${!usuario?aparelhosHTML():""}${corpo}
+  return `${headerPerfil()}<h2>👤 Conta e sincronização</h2>${selo}${conviteBannerHTML()}${bloqueioHTML()}${!usuario?aparelhosHTML():""}${corpo}
   <div class="card"><strong>Como funciona, sem complicação</strong>
   <div class="conta-passos">
     <div class="conta-passo"><span class="n">1</span><p><strong>Entre do seu jeito.</strong> Google ou código enviado ao seu e-mail — sem criar mais uma senha.</p></div>
@@ -4219,7 +4759,7 @@ function render(manterFoco){
   const sb=document.getElementById("sidebar");
   if(sb)sb.innerHTML=semNav?"":`<div class="marca">Finanças Casa e Negócio</div><div class="muted" style="margin:0 8px">Casa e negócio, sem misturar</div>`+menuItensHTML();
   if(manterFoco){const i=typeof manterFoco==="string"?document.getElementById(manterFoco):$app.querySelector("input");if(i){i.focus();if(i.setSelectionRange&&i.type!=="date")i.setSelectionRange(i.value.length,i.value.length);}}
-  uiSalvar(); // cada tela renderizada vira o lugar de retomada
+  uiSalvar();bloqueioPosRender(); // cada tela renderizada vira o lugar de retomada
 }
 function ir(v){view=v;window.scrollTo(0,0);render();}
 
@@ -7756,6 +8296,7 @@ async function confirmarSairApp(){
 window.addEventListener("popstate",()=>{
   if(sairDoAppConfirmado)return;
   armarAlertaSair(); // fica no app até a pessoa decidir
+  if(bloqueioEstaBloqueado())return;
   if(document.getElementById("tx-menu"))return fecharMenuTx();
   if(document.getElementById("fab-menu"))return fecharFabMenu();
   const gaveta=document.getElementById("gaveta-root");
@@ -7785,15 +8326,17 @@ syncPrepararAbertura();
 uiRestaurar(); // reabre onde parou: tela, mês, filtros e rolagem do aparelho
 processarExclusoesPerfilPendentes(); // uso local sem login; logado espera a sincronização
 if(syncEstado().convitePendente){view="entrada";uiScrollRestaurar=0;}
+bloqueioPrepararAbertura();
 render();
+setTimeout(()=>bloqueioOferecerNaAbertura(),2900);
 armarAlertaSair(); // botão voltar pergunta antes de sair do aplicativo
 if(uiScrollRestaurar){
   const y=uiScrollRestaurar;uiScrollRestaurar=0;
   requestAnimationFrame(()=>window.scrollTo(0,y));
 }
-if(SYNC_ATIVO&&syncEstado().sessao)conviteAtualizarMembros().then(()=>render()).catch(()=>{});
+if(SYNC_ATIVO&&syncEstado().sessao&&!bloqueioEstaBloqueado())conviteAtualizarMembros().then(()=>render()).catch(()=>{});
 if(SYNC_ATIVO&&syncEstado().sessao)syncVerificarDono();
-if(SYNC_ATIVO&&syncPodeSincronizar())syncAgora();
+if(SYNC_ATIVO&&!bloqueioEstaBloqueado()&&syncPodeSincronizar())syncAgora();
 </script>
 <script>
 /* PWA: registra o service worker só em contexto seguro (https/localhost).
