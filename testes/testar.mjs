@@ -149,18 +149,21 @@ check("limpeza bloqueia leitor", index.includes('papel==="leitor"') && index.inc
 check("limpeza arquivar ou excluir", index.includes("aplicarLimpezaCategorias('arquivar')") && index.includes("aplicarLimpezaCategorias('excluir')"));
 check("limpeza backup automático + desfazer", index.includes("state.limpezaCategoriasBackup=") && index.includes("function desfazerLimpezaCategorias()"));
 check("limpeza revalida uso ao aplicar", index.includes("Revalida na hora de aplicar"));
-check("limpeza sem acesso só neste aparelho", index.includes("servidor de outra pessoa não é tocado") && index.includes('f.op==="delete"&&idsSo.has(f.id)'));
+check("limpeza sem acesso só neste aparelho", index.includes("servidor de outra pessoa não é tocado") && index.includes('idsSo.has(f.perfilId+"|"+f.id)'));
 check("contador oferece limpeza das fora", index.includes("inclui as ${foraCategorias.toLocaleString"));
 
 
 // 14. Concluir principais de despesas (v42): receitas intocadas, nenhuma despesa fora
-check("principais só despesas no botão/prévia", index.includes("Concluir principais de despesas") && index.includes("Receitas não mexem"));
-check("aplicar filtra recorte de despesas", index.includes('reparentar:plano.reparentar.filter(r=>tipoCat(r.id)==="despesa")') && index.includes('arquivar:plano.arquivar.filter(id=>tipoCat(id)==="despesa")'));
+check("principais 4 despesas + 4 receitas", index.includes("Salário, Cashback, Serviços Extras, Outras Receitas") && index.includes("sem alterar valores"));
+check("principal reaproveitada desarquiva (v43)", index.includes("delete atual.arquivada") && index.includes("sub com uso nunca fica escondida"));
 check("mapa despesas definição Gilton 23h05", index.includes('"cartoes > fatura":["Outras Despesas",1]') && index.includes('"saude":["Saúde e Educação",0]') && index.includes('"educacao":["Saúde e Educação",0]') && index.includes('"projetos":["Outras Despesas",0]') && index.includes("Casa e Moradia, Saúde e Educação, Pessoal e Lazer e Outras Despesas"));
 check("prévia árvore despesas + fora nomeadas", index.includes("arvoreDespesas") && index.includes("despesasFora") && index.includes("Nenhuma despesa ativa fora das 4 principais"));
-check("categorias agrupadas principal/sub", index.includes("Despesas — principal e subcategorias") && index.includes("Arquivadas (${arquivadas.length})"));
+check("categorias agrupadas principal/sub", index.includes("Despesas — principal e subcategorias") && index.includes("principal arquivada não some da tela"));
 check("limpeza arquivado enfileira à mão", index.includes("arquivadosFila") && index.includes("bloqueado até restaurar"));
 
+check("limpeza nunca pré-seleciona tudo (v43)", index.includes("NUNCA pré-selecionar tudo") && index.includes("limpezaCatsSelecao=new Set();"));
+check("limpeza protege principais + trava >50", index.includes("categoria principal protegida") && index.includes('digite LIMPAR'));
+check("limpeza chave perfil+id", index.includes('chave:perfilId+"|"+c.id') && index.includes("c.perfilId===snap.perfilId"));
 console.log(`Testes: ${ok} ok, ${falhas.length} falha(s)`);
 falhas.forEach(f => console.log("  ✗ " + f));
 process.exit(falhas.length ? 1 : 0);

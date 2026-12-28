@@ -840,7 +840,7 @@ function registrarErroLocal(origem,erro){
   try{
     const lista=JSON.parse(localStorage.getItem(ERROS_KEY)||"[]");
     const msg=String(erro&&erro.message||erro||"erro").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,"[e-mail]").slice(0,180);
-    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v42-20261227"});
+    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v43-20261227"});
     localStorage.setItem(ERROS_KEY,JSON.stringify(lista.slice(-30)));
   }catch(e){}
 }
@@ -899,7 +899,7 @@ function limparFilaDuplicada(){
 function diagnosticoSuporte(){
   const s=syncEstado(),integ=integridadeUltima||verificarIntegridadeLocal();
   return {
-    produto:"Finanças Casa e Negócio",versao:"financas-v42-20261227",
+    produto:"Finanças Casa e Negócio",versao:"financas-v43-20261227",
     geradoEm:new Date().toISOString(),
     aparelho:{tipo:matchMedia("(pointer:coarse)").matches?"celular/tablet":"computador",
       instalado:typeof instalarJa==="function"?instalarJa():false,
@@ -1880,7 +1880,13 @@ function viewCategorias(){
     <span><span class="desc">${esc(c.nome)}${c.neutra?' <span class="tag">neutra — fora do total próprio</span>':""}${c.mescladaEm?' <span class="tag">mesclada em '+esc(c.mescladaEmNome||catLabel(c.mescladaEm))+'</span>':c.arquivada?' <span class="tag">arquivada</span>':""}</span><span class="sub" style="display:block">${c.tipo}${c.paiId?" • subcategoria de "+esc(catLabel(c.paiId)):""} • ${usoCategoria(c.id).tx} lançamento(s)${c.origem?" • antes: "+esc(c.origem):""}</span></span></button>`;
   const ordemPrincipal=nome=>{const i=CAT_PRINCIPAIS.findIndex(([n])=>normNomeCat(n)===normNomeCat(nome));return i<0?99:i;};
   const secao=tipo=>{
-    const tops=ativas.filter(c=>c.tipo===tipo&&!c.paiId)
+    // v43: principal arquivada não some da tela (era o defeito das 4
+    // principais: Casa e Moradia/Outras Despesas arquivadas = invisíveis,
+    // subcategoria órfã). Pai arquivado com subcategoria ativa também
+    // aparece, marcado "arquivada", na ordem das principais.
+    const tops=cats.filter(c=>c.tipo===tipo&&!c.paiId&&(!c.arquivada
+      ||CAT_PRINCIPAIS.some(([n,t])=>t===tipo&&normNomeCat(n)===normNomeCat(c.nome))
+      ||ativas.some(x=>x.paiId===c.id)))
       .sort((a,b)=>ordemPrincipal(a.nome)-ordemPrincipal(b.nome)||a.nome.localeCompare(b.nome,"pt-BR"));
     const idsTop=new Set(tops.map(c=>c.id));
     const orfas=ativas.filter(c=>c.tipo===tipo&&c.paiId&&!idsTop.has(c.paiId));
@@ -1894,14 +1900,14 @@ function viewCategorias(){
   <button class="btn sec" onclick="formMigrarEnxuto()">🧹 Organizar no modelo Enxuto (10 + 5)</button>
   ${state.migracaoBackup&&state.migracaoBackup.perfilId===state.activeProfileId?`<button class="btn sec" onclick="desfazerMigracaoEnxuto()">↩ Desfazer migração para o Enxuto</button>`:""}
   ${state.mesclaBackup&&state.mesclaBackup.perfilId===state.activeProfileId?`<button class="btn sec" onclick="desfazerMesclaCategoria()">↩ Desfazer última mescla (${esc(state.mesclaBackup.origemNome)} → ${esc(state.mesclaBackup.destinoNome)})</button>`:""}
-  <button class="btn sec" onclick="formCategoriasPrincipais()">🏠 Concluir principais de despesas (Casa e Moradia, Saúde e Educação, Pessoal e Lazer, Outras Despesas)</button>
+  <button class="btn sec" onclick="formCategoriasPrincipais()">🏠 Principais: despesas (Casa e Moradia, Saúde e Educação, Pessoal e Lazer, Outras Despesas) + receitas (Salário, Cashback, Serviços Extras, Outras Receitas)</button>
   <button class="btn sec" onclick="formLimpezaCategorias()">🧹 Limpar categorias sem uso (todos os perfis)</button>
   ${state.limpezaCategoriasBackup?`<button class="btn sec" onclick="desfazerLimpezaCategorias()">↩ Desfazer última limpeza de categorias (${state.limpezaCategoriasBackup.categorias.length} categoria(s) ${state.limpezaCategoriasBackup.acao==="excluir"?"excluída(s)":"arquivada(s)"})</button>`:""}
   ${state.principaisBackup&&state.principaisBackup.perfilId===state.activeProfileId?`<button class="btn sec" onclick="desfazerCategoriasPrincipais()">↩ Desfazer categorias principais</button>`:""}
   <h2 style="font-size:1rem">Despesas — principal e subcategorias</h2>${secao("despesa")||'<p class="muted">Nenhuma — crie a primeira abaixo.</p>'}
   <h2 style="font-size:1rem">Receitas</h2>${secao("receita")||'<p class="muted">Nenhuma — crie a primeira abaixo.</p>'}
   <button class="btn" onclick="formCategoria()">+ Nova categoria</button>
-  ${arquivadas.length?`<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Arquivadas (${arquivadas.length}) — histórico preservado, fora dos seletores</summary>${arquivadas.map(linha).join("")}</details>`:""}`;
+  ${arquivadas.filter(c=>!(CAT_PRINCIPAIS.some(([n,t])=>t===c.tipo&&normNomeCat(n)===normNomeCat(c.nome))&&!c.paiId)).length?`<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Arquivadas (${arquivadas.filter(c=>!(CAT_PRINCIPAIS.some(([n,t])=>t===c.tipo&&normNomeCat(n)===normNomeCat(c.nome))&&!c.paiId)).length}) — histórico preservado, fora dos seletores</summary>${arquivadas.filter(c=>!(CAT_PRINCIPAIS.some(([n,t])=>t===c.tipo&&normNomeCat(n)===normNomeCat(c.nome))&&!c.paiId)).map(linha).join("")}</details>`:""}`;
 }
 function viewGraficos(){
   const pid=state.activeProfileId;
@@ -3671,7 +3677,7 @@ function suporteClienteHTML(){
   </div>`;
 }
 
-const APP_VERSAO="financas-v42-20261227";
+const APP_VERSAO="financas-v43-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -7939,7 +7945,7 @@ function desfazerMesclaCategoria(){
   alert("Mescla desfeita: “"+b.origemNome+"” voltou ao estado anterior.");
 }
 /* ---------- Categorias principais de Gilton (pontuação 27/12/2026) ----------
-   Principais dele (Salário/Cashback/Serviços extras; definição de
+   Principais dele (Salário/Cashback/Serviços Extras/Outras Receitas; definição de
    27/12/2026 23h05: Casa e Moradia/Saúde e Educação/Pessoal e Lazer/
    Outras Despesas) com as atuais virando subcategorias, em
    todo o histórico, sem perder informação: nada é apagado (sem uso =
@@ -7948,14 +7954,14 @@ function desfazerMesclaCategoria(){
    não entra na conta). Antes de aplicar: prévia exata, backup JSON
    automático e snapshot para Desfazer. Subcategoria neutra (terceiros/
    reembolsos/ajustes) fica fora do total próprio da principal. */
-const CAT_PRINCIPAIS=[["Salário","receita"],["Cashback","receita"],["Serviços extras","receita"],
+const CAT_PRINCIPAIS=[["Salário","receita"],["Cashback","receita"],["Serviços Extras","receita"],["Outras Receitas","receita"],
   ["Casa e Moradia","despesa"],["Saúde e Educação","despesa"],["Pessoal e Lazer","despesa"],["Outras Despesas","despesa"]];
 // caminho atual (normalizado) -> [principal, neutra]
 const CAT_REPARENT={
   "salario e beneficios":["Salário",0],"pagamentos > salario":["Salário",0],
-  "servicos":["Serviços extras",0],"vendas":["Serviços extras",0],
-  "reembolsos de terceiros":["Serviços extras",1],"outras receitas":["Serviços extras",1],
-  "outros > ajustes":["Serviços extras",1],
+  "servicos":["Serviços Extras",0],"vendas":["Serviços Extras",0],
+  "reembolsos de terceiros":["Outras Receitas",1],"outras receitas":["Outras Receitas",0],
+  "outros > ajustes":["Outras Receitas",1],
   "casa":["Casa e Moradia",0],"moradia > fixas":["Casa e Moradia",0],
   "moradia > outros":["Casa e Moradia",0],"alimentacao":["Casa e Moradia",0],
   "moradia > alimentacao":["Casa e Moradia",0],"moradia > mercado":["Casa e Moradia",0],
@@ -7980,10 +7986,10 @@ const CAT_REPARENT={
   "cartoes de credito > adiantamento fatura":["Outras Despesas",1]};
 // categoria usada nos dois tipos não mora em duas principais: clone por tipo
 const CAT_CLONES={
-  "pagamentos > externo|receita":["Serviços extras",1],
+  "pagamentos > externo|receita":["Outras Receitas",1],
   "pagamentos > externo|despesa":["Outras Despesas",1],
   "outros > ajustes|despesa":["Outras Despesas",0],
-  "pagamentos > outros|receita":["Serviços extras",1],
+  "pagamentos > outros|receita":["Outras Receitas",1],
   "pagamentos > outros|despesa":["Outras Despesas",0]};
 function normNomeCat(x){
   return String(x||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
@@ -8140,7 +8146,7 @@ function planoCategoriasPrincipais(pid){
 function formCategoriasPrincipais(){
   if(!exigirEdicaoPerfil())return;
   const p=planoCategoriasPrincipais(state.activeProfileId);
-  const ordem=["Casa e Moradia","Saúde e Educação","Pessoal e Lazer","Outras Despesas"];
+  const ordem=["Casa e Moradia","Saúde e Educação","Pessoal e Lazer","Outras Despesas","Salário","Cashback","Serviços Extras","Outras Receitas"];
   const linhas=p.totais
     .filter(t=>ordem.includes(t.principal))
     .sort((a,b)=>ordem.indexOf(a.principal)-ordem.indexOf(b.principal)||(a.neutra?1:0)-(b.neutra?1:0))
@@ -8153,10 +8159,10 @@ function formCategoriasPrincipais(){
     <span class="muted">${a.usoDireto?a.usoDireto+" lançamento(s) direto(s) nela • ":""}${a.subs.length} subcategoria(s)</span>
     ${a.subs.map(s=>`<p class="muted" style="margin:4px 0 4px 14px">↳ ${esc(s.nome)}${s.neutra?' <span class="tag">neutra — fora do total próprio</span>':""} — ${s.uso} lançamento(s)${s.antes&&s.antes!==s.nome?' <span class="sub">antes: '+esc(s.antes)+"</span>":""}</p>`).join("")}
   </div>`).join("");
-  abrirModal(`<h2>Concluir categorias principais — despesas</h2>
-  <p class="muted"><strong style="color:#fff">Receitas não mexem</strong> (Salário, Cashback, Serviços extras ficam como estão).
-  Nas despesas, tudo passa a morar em <strong style="color:#fff">Casa e Moradia, Saúde e Educação, Pessoal e Lazer e Outras Despesas</strong>,
-  com as categorias atuais virando <strong style="color:#fff">subcategorias</strong>, em todo o histórico — sem apagar nada.</p>
+  abrirModal(`<h2>Categorias principais — despesas e receitas</h2>
+  <p class="muted">Despesas em <strong style="color:#fff">Casa e Moradia, Saúde e Educação, Pessoal e Lazer e Outras Despesas</strong>;
+  receitas em <strong style="color:#fff">Salário, Cashback, Serviços Extras e Outras Receitas</strong> (4 receitas + 4 despesas, Gilton 27/12/2026 23h26).
+  As categorias atuais viram <strong style="color:#fff">subcategorias</strong>, em todo o histórico — sem apagar nada e <strong style="color:#fff">sem alterar valores</strong>.</p>
   <div class="card" style="margin-top:10px"><strong>Prévia (nada aplicado ainda)</strong>${linhas}
   <p class="muted" style="margin-top:10px">${p.reparentar.filter(r=>{const c=state.categorias.find(x=>x.id===r.id);return c&&c.tipo==="despesa";}).length} categoria(s) de despesa viram subcategoria, ${p.clones.filter(cl=>cl.tipo==="despesa").length} clone(s) de despesa,
   ${p.mover.filter(m=>m.destino.principal==="Outras Despesas"||(m.destino.clone&&m.destino.clone.tipo==="despesa")).length} lançamento(s) trocam de categoria com a tag “antes: …” e ${p.arquivar.filter(id=>{const c=state.categorias.find(x=>x.id===id);return c&&c.tipo==="despesa";}).length} categoria(s) de despesa sem uso são
@@ -8175,32 +8181,27 @@ function confirmarCategoriasPrincipais(){
   const pid=state.activeProfileId;
   if(!exigirEdicaoPerfil(pid))return;
   const plano=planoCategoriasPrincipais(pid);
-  // Gilton (27/12/2026 23h): receitas ótimas, não mexer. Aplica só o
-  // recorte de despesas do plano; receita nenhuma muda de categoria.
-  const tipoCat=id=>{const c=state.categorias.find(x=>x.id===id);return c?c.tipo:null;};
-  const p={...plano,
-    reparentar:plano.reparentar.filter(r=>tipoCat(r.id)==="despesa"),
-    achatar:plano.achatar.filter(r=>tipoCat(r.id)==="despesa"),
-    clones:plano.clones.filter(cl=>cl.tipo==="despesa"),
-    mover:plano.mover.filter(m=>m.destino.principal==="Outras Despesas"||
-      (m.destino.clone&&m.destino.clone.tipo==="despesa")),
-    arquivar:plano.arquivar.filter(id=>tipoCat(id)==="despesa")};
-  if(!confirm("Aplicar as categorias principais de DESPESAS em TODO o histórico? (receitas não mexem)\n\n"
+  // Gilton (27/12/2026 23h05 despesas; 23h26 confirmou 4 receitas:
+  // Salário, Cashback, Serviços Extras, Outras Receitas). Valores não mudam.
+  const p=plano;
+  if(!confirm("Aplicar as categorias principais em TODO o histórico?\nDespesas: Casa e Moradia, Saúde e Educação, Pessoal e Lazer, Outras Despesas.\nReceitas: Salário, Cashback, Serviços Extras, Outras Receitas.\n\n"
     +p.reparentar.length+" categoria(s) viram subcategoria, "+p.mover.length+" lançamento(s) trocam de categoria (com tag “antes: …”) e "
     +p.arquivar.length+" sem uso são arquivadas (nunca apagadas).\n\n"
     +"Saldos não mudam. Um backup JSON será baixado antes e dá para desfazer em Categorias."))return;
   exportarBackup(); // backup automático antes de mexer
   const copia=o=>JSON.parse(JSON.stringify(o));
-  const catsPerfil=state.categorias.filter(c=>c.perfilId===pid&&c.tipo==="despesa");
+  const catsPerfil=state.categorias.filter(c=>c.perfilId===pid);
   state.principaisBackup={perfilId:pid,quando:new Date().toISOString(),
     categorias:copia(catsPerfil),
     vinculos:p.mover.map(m=>{const t=state.transacoes.find(x=>x.id===m.id);
       return{id:m.id,categoriaId:t.categoriaId,tags:[...(t.tags||[])]};}),
     novasIds:[]};
   const idPrincipal={};
-  CAT_PRINCIPAIS.filter(([,tipo])=>tipo==="despesa").forEach(([nome,tipo],i)=>{
+  CAT_PRINCIPAIS.forEach(([nome,tipo],i)=>{
     if(p.principais[nome].existe){idPrincipal[nome]=p.principais[nome].id;
-      const atual=state.categorias.find(c=>c.id===idPrincipal[nome]);if(atual)atual.nome=nome;return;}
+      const atual=state.categorias.find(c=>c.id===idPrincipal[nome]);
+      // v43: principal reaproveitada arquivada volta a ficar visível
+      if(atual){atual.nome=nome;delete atual.arquivada;atual.paiId=null;}return;}
     const c={id:uid(),perfilId:pid,nome,tipo,paiId:null,cor:CORES[i%CORES.length]};
     state.categorias.push(c);idPrincipal[nome]=c.id;
     state.principaisBackup.novasIds.push(c.id);
@@ -8214,7 +8215,7 @@ function confirmarCategoriasPrincipais(){
     state.categorias.push(c);cloneId[cl.origemId+"|"+cl.tipo]=c.id;
     state.principaisBackup.novasIds.push(c.id);
   });
-  const nomesFinais=new Set(["Casa e Moradia","Saúde e Educação","Pessoal e Lazer","Outras Despesas"].map(normNomeCat));
+  const nomesFinais=new Set(CAT_PRINCIPAIS.map(([n])=>normNomeCat(n)));
   [...p.reparentar,...p.achatar].forEach(r=>{
     const c=state.categorias.find(x=>x.id===r.id);if(!c)return;
     if(!c.origem)c.origem=r.rotulo;
@@ -8222,6 +8223,7 @@ function confirmarCategoriasPrincipais(){
       c.nome=r.rotulo.replace(" > "," · ");
     nomesFinais.add(normNomeCat(c.nome));
     c.paiId=idPrincipal[r.principal];
+    if(usoCategoria(c.id).tx>0)delete c.arquivada; // sub com uso nunca fica escondida
     if(r.neutra)c.neutra=true;
     c.cor=(state.categorias.find(x=>x.id===idPrincipal[r.principal])||{}).cor||c.cor;
   });
@@ -8236,7 +8238,7 @@ function confirmarCategoriasPrincipais(){
     const c=state.categorias.find(x=>x.id===id);if(c)c.arquivada=true;
   });
   salvar();fecharModal();render();
-  alert("Categorias principais de despesas aplicadas em todo o histórico (receitas intocadas): "+p.mover.length+" lançamento(s) reagrupado(s), "
+  alert("Categorias principais aplicadas em todo o histórico (4 despesas + 4 receitas, valores intactos): "+p.mover.length+" lançamento(s) reagrupado(s), "
     +p.arquivar.length+" categoria(s) arquivada(s) (nada apagado). Saldos não mudam. "
     +"Confira o saldo do mês e aguarde a sincronização zerar antes de abrir em outro aparelho. "
     +"Para desfazer: Categorias → Desfazer categorias principais.");
@@ -8522,14 +8524,15 @@ function limpezaCategoriasAnalise(){
       :classe==="local"
       ?"Ainda não conferido no servidor (rode o contador por perfil): excluir aqui entra na fila e sincroniza quando o perfil subir."
       :"Excluir sincroniza como tombstone: some também dos outros aparelhos e de quem tem acesso a este perfil.";
-    const itens=cats.map(c=>({c,uso:usoCategoria(c.id),elegivel:false,motivo:""}));
+    const itens=cats.map(c=>({c,chave:perfilId+"|"+c.id,uso:usoCategoria(c.id),elegivel:false,motivo:"",
+      protegida:!c.paiId&&CAT_PRINCIPAIS.some(([n,t])=>t===c.tipo&&normNomeCat(n)===normNomeCat(c.nome))}));
     const porId=new Map(itens.map(i=>[i.c.id,i]));
     // Elegível: zero uso próprio e toda subcategoria também elegível
     // (pai só sai junto com as filhas sem uso; filha com uso segura o pai).
     let mudou=true;
     while(mudou){mudou=false;
       itens.forEach(i=>{
-        if(i.elegivel||papel==="leitor")return;
+        if(i.elegivel||papel==="leitor"||i.protegida)return; // principal nunca sai na limpeza
         if(i.uso.tx||i.uso.orc)return;
         const subs=itens.filter(x=>x.c.paiId===i.c.id);
         if(subs.every(x=>x.elegivel)){i.elegivel=true;mudou=true;}
@@ -8538,6 +8541,7 @@ function limpezaCategoriasAnalise(){
     itens.forEach(i=>{
       if(i.elegivel)return;
       const partes=[];
+      if(i.protegida)partes.push("categoria principal protegida");
       if(papel==="leitor")partes.push("você é leitor neste perfil");
       if(i.uso.tx)partes.push(i.uso.tx+" lançamento(s)");
       if(i.uso.orc)partes.push(i.uso.orc+" orçamento(s)");
@@ -8563,7 +8567,7 @@ function limpezaCategoriasAnalise(){
 function limpezaCatsHTML(){
   const a=limpezaCategoriasAnalise();
   if(!limpezaCatsSelecao)limpezaCatsSelecao=new Set();
-  const sel=a.grupos.flatMap(g=>g.elegiveis).filter(i=>limpezaCatsSelecao.has(i.c.id)).length;
+  const sel=a.grupos.flatMap(g=>g.elegiveis).filter(i=>limpezaCatsSelecao.has(i.chave)).length;
   const paiNome=c=>{const p=state.categorias.find(x=>x.id===c.paiId);return p?" • subcategoria de "+esc(p.nome):"";};
   return `<h2>🧹 Limpar categorias sem uso</h2>
   <p class="muted">Só entra categoria com <strong style="color:#fff">zero lançamento, zero orçamento e nenhuma subcategoria com uso</strong> — histórico, saldos e relatórios não mudam. Antes de aplicar, o app <strong style="color:#fff">baixa um backup JSON automático</strong> e guarda o <strong style="color:#fff">desfazer</strong> em Categorias.</p>
@@ -8577,7 +8581,7 @@ function limpezaCatsHTML(){
       <button class="btn sec" onclick="limpezaCatsMarcarPerfil('${g.perfilId}',false)">Desmarcar</button>
     </div>`:""}
     ${g.elegiveis.map(i=>`<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-top:1px solid rgba(128,128,128,.25);cursor:pointer">
-      <input type="checkbox" ${limpezaCatsSelecao.has(i.c.id)?"checked":""} onchange="limpezaCatsToggle('${i.c.id}',this.checked)" style="width:26px;height:26px;flex:none;margin-top:2px" aria-label="Selecionar ${esc(i.c.nome)}">
+      <input type="checkbox" ${limpezaCatsSelecao.has(i.chave)?"checked":""} onchange="limpezaCatsToggle('${i.chave}',this.checked)" style="width:26px;height:26px;flex:none;margin-top:2px" aria-label="Selecionar ${esc(i.c.nome)}">
       <span class="dot" style="background:${esc(i.c.cor||"#888")};margin-top:6px"></span>
       <span><strong>${esc(i.c.nome)}</strong>${i.c.arquivada?' <span class="tag">já arquivada</span>':""}<br>
       <span class="muted">${esc(i.c.tipo)}${paiNome(i.c)} • 0 lançamentos • 0 orçamentos</span></span>
@@ -8591,8 +8595,9 @@ function limpezaCatsHTML(){
   <button class="btn sec" onclick="fecharModal()">Cancelar</button>`;
 }
 function formLimpezaCategorias(){
-  const a=limpezaCategoriasAnalise();
-  limpezaCatsSelecao=new Set(a.grupos.flatMap(g=>g.elegiveis.map(i=>i.c.id)));
+  // v43: NUNCA pré-selecionar tudo (27/12/2026: 310 de uma vez).
+  // Começa vazia; Gilton marca perfil a perfil, item a item.
+  limpezaCatsSelecao=new Set();
   abrirModal(`<div id="limpeza-cats-corpo">${limpezaCatsHTML()}</div>`);
 }
 function limpezaCatsAtualizar(){
@@ -8607,7 +8612,7 @@ function limpezaCatsToggle(id,marcado){
 function limpezaCatsMarcarPerfil(perfilId,marcar){
   if(!limpezaCatsSelecao)limpezaCatsSelecao=new Set();
   const g=limpezaCategoriasAnalise().grupos.find(x=>x.perfilId===perfilId);
-  if(g)g.elegiveis.forEach(i=>{if(marcar)limpezaCatsSelecao.add(i.c.id);else limpezaCatsSelecao.delete(i.c.id);});
+  if(g)g.elegiveis.forEach(i=>{if(marcar)limpezaCatsSelecao.add(i.chave);else limpezaCatsSelecao.delete(i.chave);});
   limpezaCatsAtualizar();
 }
 function aplicarLimpezaCategorias(acao){
@@ -8615,7 +8620,7 @@ function aplicarLimpezaCategorias(acao){
   // abertura da tela sai da lista e é nomeada, nunca apagada.
   const a=limpezaCategoriasAnalise();
   const elegiveis=new Map();
-  a.grupos.forEach(g=>g.elegiveis.forEach(i=>elegiveis.set(i.c.id,{...i,grupo:g})));
+  a.grupos.forEach(g=>g.elegiveis.forEach(i=>elegiveis.set(i.chave,{...i,grupo:g})));
   const pedidos=[...(limpezaCatsSelecao||[])];
   let validos=pedidos.filter(id=>elegiveis.has(id)).map(id=>elegiveis.get(id));
   const ignorados=pedidos.length-validos.length;
@@ -8640,16 +8645,19 @@ function aplicarLimpezaCategorias(acao){
     +(acao==="excluir"&&soAparelho?"\n\n"+soAparelho+" sem acesso: limpa só este aparelho, servidor de outra pessoa não é tocado.":"")
     +(acao==="arquivar"?"\n\nArquivada some dos seletores; histórico fica e dá para desarquivar.":"")
     +"\n\nUm backup JSON será baixado antes e dá para desfazer em Categorias → Desfazer última limpeza."))return;
+  if(validos.length>50&&prompt("⚠️ São "+validos.length+" categorias de uma vez. Para confirmar, digite LIMPAR:")!=="LIMPAR")
+    return alert("Cancelado — nada foi alterado.");
   const copia=o=>JSON.parse(JSON.stringify(o));
   state.limpezaCategoriasBackup={em:new Date().toISOString(),acao,
     categorias:validos.map(i=>copia(i.c)),
     perfis:[...new Set(validos.map(i=>i.grupo.nome))]};
   exportarBackup(); // backup automático antes de mexer
-  const ids=new Set(validos.map(i=>i.c.id));
+  const chaves=new Set(validos.map(i=>i.chave));
+  const ehAlvo=c=>chaves.has(c.perfilId+"|"+c.id);
   if(acao==="arquivar"){
-    state.categorias.forEach(c=>{if(ids.has(c.id))c.arquivada=true;});
+    state.categorias.forEach(c=>{if(ehAlvo(c))c.arquivada=true;});
   }else{
-    state.categorias=state.categorias.filter(c=>!ids.has(c.id));
+    state.categorias=state.categorias.filter(c=>!ehAlvo(c));
   }
   salvar(); // diff enfileira upsert (arquivar) ou tombstone (excluir)
   const arquivadosFila=validos.filter(i=>i.grupo.arquivado&&["dono","editor"].includes(i.grupo.papel));
@@ -8663,9 +8671,9 @@ function aplicarLimpezaCategorias(acao){
   if(acao==="excluir"&&soAparelho){
     // Sem acesso: a exclusão não vai ao servidor de outra pessoa nem
     // fica como fila pausada eterna — limpa só este aparelho.
-    const idsSo=new Set(validos.filter(i=>i.grupo.classe==="sem-acesso").map(i=>i.c.id));
+    const idsSo=new Set(validos.filter(i=>i.grupo.classe==="sem-acesso").map(i=>i.chave));
     const s=syncEstado();
-    s.fila=s.fila.filter(f=>!(f.colecao==="categorias"&&f.op==="delete"&&idsSo.has(f.id)));
+    s.fila=s.fila.filter(f=>!(f.colecao==="categorias"&&f.op==="delete"&&idsSo.has(f.perfilId+"|"+f.id)));
     salvar();
   }
   limpezaCatsSelecao=null;
@@ -8688,7 +8696,7 @@ function desfazerLimpezaCategorias(){
   exportarBackup(); // backup automático antes de desfazer
   const copia=o=>JSON.parse(JSON.stringify(o));
   b.categorias.forEach(snap=>{
-    const i=state.categorias.findIndex(c=>c.id===snap.id);
+    const i=state.categorias.findIndex(c=>c.id===snap.id&&c.perfilId===snap.perfilId);
     if(i>=0)state.categorias[i]=copia(snap);else state.categorias.push(copia(snap));
   });
   state.limpezaCategoriasBackup=null;
