@@ -167,6 +167,30 @@ check("limpeza chave perfil+id", index.includes('chave:perfilId+"|"+c.id') && in
 check("principal errada reparenta pela folha (v44)", index.includes("sob principal errada = reparentar") && index.includes("CAT_REPARENT[folha]"));
 check("prévia mostra principal zerada + reconcilia (v44)", index.includes("mesmo zeradas") && index.includes("classificado(s) na prévia"));
 check("árvore mostra arquivada com uso (v44)", index.includes("arquivada com uso aparece (v44)"));
+
+// 15. Conta organizada em seções recolhíveis (v45): nada removido
+check("seções recolhíveis da Conta", index.includes("function contaSecao(") &&
+  ["status","conta","aparelhos","admin","suporte","saude","perigo","como"].every(id=>index.includes('contaSecao("'+id+'"')));
+check("resumo de estado no título da seção", index.includes("fila vazia") && index.includes("function aparelhosResumo()") && index.includes("function saudeResumo()"));
+check("atenção abre seção sozinha", index.includes("atencao:atencaoSync") && index.includes('data-atencao='));
+check("estado aberto salvo no aparelho", index.includes("financasContaSecoes") && index.includes("function contaSecaoToggle("));
+check("suporte virou seção própria", index.includes("saudeAppHTML(false)") && index.includes('contaSecao("suporte"'));
+check("zona de perigo com limpar aparelho", index.includes('classe:"perigo"') && index.includes("formLimparAparelho()"));
+check("nenhuma função da Conta removida", ["syncAgora({manual:true})","syncConferirContagem()","syncReparoManual()",
+  "entradaSair()","bloqueioHTML()","aparelhosHTML()","adminHTML()","suporteClienteHTML()",
+  "entradaTrocaManter()","entradaConfirmarMigracao()"].every(f=>index.includes(f)));
+check("PC em duas colunas, status/admin largos", index.includes(".conta-secoes{grid-template-columns:1fr 1fr") && index.includes('classe:"larga"'));
+check("menu Backup próprio, sem duplicar", index.includes("function viewBackup()") &&
+  index.includes('["backup","💾","Backup"]') && !index.includes("Backup e mais") &&
+  (index.match(/id="backup-file"/g)||[]).length===1);
+check("backup não confunde com sincronização", index.includes("Backup não é sincronização") &&
+  index.includes("Cópia automática deste aparelho"));
+check("cópia local só no menu Backup", (index.match(/Atualizar cópia local agora/g)||[]).length===1 &&
+  index.includes("menu Backup</strong> — aqui é só o estado de saúde"));
+check("ajustes em Configurações, Conta enxuta", index.includes("Ajustes deste aparelho") &&
+  (index.match(/bloqueioHTML\(\)/g)||[]).length===2 &&
+  (index.match(/aparenciaHTML\(\)/g)||[]).length===2 &&
+  !index.includes("Conta e segurança"));
 console.log(`Testes: ${ok} ok, ${falhas.length} falha(s)`);
 falhas.forEach(f => console.log("  ✗ " + f));
 process.exit(falhas.length ? 1 : 0);

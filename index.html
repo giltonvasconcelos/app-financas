@@ -109,6 +109,21 @@ html.fonte-muito-maior .tx-menu{width:min(340px,calc(100vw - 24px))}
 .conta-passo .n{flex:none;width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
 .conta-passo p{color:var(--muted);font-size:.92rem;line-height:1.5}
 .conta-passo strong{color:#fff}
+/* Conta organizada em seções recolhíveis (v45): título com resumo do
+   estado, corpo só quando aberto; atenção abre sozinha. */
+.conta-secoes{display:grid;gap:12px;margin-top:16px}
+details.conta-sec{background:var(--card);border-radius:var(--radius);overflow:hidden}
+details.conta-sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:16px 18px;font-weight:800;min-height:56px}
+details.conta-sec>summary::-webkit-details-marker{display:none}
+details.conta-sec>summary:focus-visible{outline:3px solid var(--accent2);outline-offset:-3px}
+.conta-sec .resumo{margin-left:auto;color:var(--muted);font-size:.82rem;font-weight:600;text-align:right;overflow-wrap:anywhere}
+.conta-sec .chev{flex:none;color:var(--muted);font-size:1.3rem;line-height:1;transition:transform .15s}
+details.conta-sec[open ]>summary .chev{transform:rotate(90deg)}
+.conta-sec-corpo{padding:0 18px 18px}
+.conta-sec-corpo .card{background:var(--card2)}
+.conta-sec-corpo>.card:first-child{margin-top:0}
+details.conta-sec.perigo{border:1px solid rgba(240,100,110,.5)}
+@media(min-width:900px){.conta-secoes{grid-template-columns:1fr 1fr;align-items:start}.conta-sec.larga{grid-column:1/-1}}
 @media(min-width:640px){.conta-hero{padding:34px 34px 28px}.conta-hero h2{font-size:2.25rem}.conta-beneficios{grid-template-columns:1fr 1fr 1fr}.conta-beneficio{flex-direction:column}}
 
 .tabs{display:flex;gap:8px;margin:14px 0;flex-wrap:wrap}
@@ -572,7 +587,7 @@ function uiRestaurar(){
   try{u=JSON.parse(localStorage.getItem(UI_KEY)||"null");}catch(e){}
   if(!u||typeof u!=="object")return;
   const mesOk=v=>typeof v==="string"&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v);
-  const telas=["resumo","perfis","contas","transacoes","cartoes","categorias","graficos","relatorios","orcamentos","metas","mais","config","planos","importar","importar-cadastros","privacidade","entrada"];
+  const telas=["resumo","perfis","contas","transacoes","cartoes","categorias","graficos","relatorios","orcamentos","metas","mais","config","planos","importar","importar-cadastros","privacidade","entrada","backup"];
   if(telas.includes(u.view))view=u.view;
   if(mesOk(u.mesAtual))mesAtual=u.mesAtual;
   if(["despesas","receitas","transferencias"].includes(u.abaTx))abaTx=u.abaTx; // aba Extrato removida (busca faz a função)
@@ -840,7 +855,7 @@ function registrarErroLocal(origem,erro){
   try{
     const lista=JSON.parse(localStorage.getItem(ERROS_KEY)||"[]");
     const msg=String(erro&&erro.message||erro||"erro").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,"[e-mail]").slice(0,180);
-    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v44-20261227"});
+    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v45-20261227"});
     localStorage.setItem(ERROS_KEY,JSON.stringify(lista.slice(-30)));
   }catch(e){}
 }
@@ -899,7 +914,7 @@ function limparFilaDuplicada(){
 function diagnosticoSuporte(){
   const s=syncEstado(),integ=integridadeUltima||verificarIntegridadeLocal();
   return {
-    produto:"Finanças Casa e Negócio",versao:"financas-v44-20261227",
+    produto:"Finanças Casa e Negócio",versao:"financas-v45-20261227",
     geradoEm:new Date().toISOString(),
     aparelho:{tipo:matchMedia("(pointer:coarse)").matches?"celular/tablet":"computador",
       instalado:typeof instalarJa==="function"?instalarJa():false,
@@ -925,7 +940,7 @@ async function copiarDiagnosticoSuporte(){
 function baixarDiagnosticoSuporte(){
   baixarArquivo("diagnostico-financas.json",JSON.stringify(diagnosticoSuporte(),null,2),"application/json");
 }
-function saudeAppHTML(){
+function saudeAppHTML(comSuporte=true){
   const c=cofreStatus,integ=integridadeUltima;
   const cofreTxt=c.estado==="ok"?`✅ Cópia verificada em IndexedDB${c.em?" em "+esc(new Date(c.em).toLocaleString("pt-BR")):""}${c.contagens?" — "+c.contagens.transacoes.toLocaleString("pt-BR")+" lançamento(s)":""}.`
     :c.estado==="divergente"?"⏳ Cópia local sendo atualizada (o aparelho é a fonte imediata)."
@@ -941,11 +956,10 @@ function saudeAppHTML(){
   ${window.__financasLocalProblema?`<div class="aviso">⚠️ Armazenamento principal: ${esc(window.__financasLocalProblema)}. Não limpe o navegador; exporte backup e use o diagnóstico abaixo.</div>`:""}
   <button class="btn sec" onclick="verificarIntegridadeLocal();render()">🔎 Conferir integridade agora</button>
   ${integ&&integ.filaDuplicada?`<button class="btn sec" onclick="limparFilaDuplicada()">🧹 Remover pedidos duplicados da fila</button>`:""}
-  <button class="btn sec" onclick="cofreGravar().then(()=>{render();mostrarToast('✅ Cópia local atualizada e verificada.')}).catch(e=>alert(e.message))">🛟 Atualizar cópia local agora</button>
-  <button class="btn sec" onclick="cofreRestaurar('atual')">🛟 Restaurar cópia local</button>
+  <p class="muted" style="margin-top:8px;font-size:.85rem">💾 Exportar/restaurar arquivo e a cópia automática deste aparelho ficam no <strong>menu Backup</strong> — aqui é só o estado de saúde.</p>
   <button class="btn sec" onclick="copiarDiagnosticoSuporte()">📋 Copiar diagnóstico para suporte</button>
   <button class="btn sec" onclick="baixarDiagnosticoSuporte()">⬇️ Baixar diagnóstico (JSON)</button>
-  <p class="muted" style="margin-top:6px;font-size:.85rem">O diagnóstico leva só versão, contagens, fila, erros e estado da cópia — <strong>sem nomes, e-mails, descrições, valores, senhas ou tokens</strong>.</p>${suporteClienteHTML()}</div>`;
+  <p class="muted" style="margin-top:6px;font-size:.85rem">O diagnóstico leva só versão, contagens, fila, erros e estado da cópia — <strong>sem nomes, e-mails, descrições, valores, senhas ou tokens</strong>.</p>${comSuporte?suporteClienteHTML():""}</div>`;
 }
 
 const perfilAtivo=()=>state.perfis.find(p=>p.id===state.activeProfileId&&!p.arquivadoPerfil&&!p.arquivadoDuplicado)||state.perfis.find(p=>!p.arquivadoPerfil&&!p.arquivadoDuplicado);
@@ -3677,7 +3691,7 @@ function suporteClienteHTML(){
   </div>`;
 }
 
-const APP_VERSAO="financas-v44-20261227";
+const APP_VERSAO="financas-v45-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -4426,7 +4440,7 @@ async function bloqueioOferecer(origem){
     <button class="bloqueio-opcao" onclick="bloqueioFormAtivar('pin')"><span class="ic">🔢</span><span><strong>Criar PIN de 6 dígitos</strong><span>Sem biometria: o app pede o PIN ao abrir e ao voltar depois de um tempo.</span></span></button>
   </div>
   <button class="btn sec" onclick="bloqueioAdiar()">Agora não — lembrar em 14 dias</button>
-  <p class="muted" style="font-size:.82rem">Dá para ativar depois em Conta e sincronização → Bloqueio deste aparelho.</p>`);
+  <p class="muted" style="font-size:.82rem">Dá para ativar depois em Configurações → Bloqueio deste aparelho.</p>`);
 }
 function bloqueioAdiar(){
   const c=bloqueioConfig()||{};
@@ -4841,6 +4855,47 @@ async function entradaSair(){const s=syncEstado();
   if(syncPodeSincronizar())await syncAgora();
   if(s.fila.length&&!confirm(s.fila.length+" item(ns) ainda não subiram. Eles ficam neste aparelho e só sobem na sua conta ("+((s.contaDonaLocal&&s.contaDonaLocal.email)||(s.usuario&&s.usuario.email)||"")+") ao entrar de novo.\n\nSair mesmo assim?"))return;
   s.sessao=null;s.usuario=null;s.donoApp=false;s.donoUserId=null;salvar();render();}
+/* Seções recolhíveis da tela Conta (v45): estado aberto/fechado salvo
+   neste aparelho; seção com atenção (fila, erro, suporte aberto) abre
+   sozinha e não grava essa abertura forçada. Nada é removido: tudo que
+   existia continua dentro da sua seção. */
+function contaSecaoAberta(id,padrao){
+  try{const m=JSON.parse(localStorage.getItem("financasContaSecoes")||"{}");
+    return id in m?!!m[id]:padrao;}catch(e){return padrao;}
+}
+function contaSecaoToggle(el){
+  if(el.dataset.atencao==="1"&&el.open)return;
+  try{const m=JSON.parse(localStorage.getItem("financasContaSecoes")||"{}");
+    m[el.dataset.secao]=el.open;
+    localStorage.setItem("financasContaSecoes",JSON.stringify(m));}catch(e){}
+}
+function contaSecao(id,titulo,resumo,corpo,opts={}){
+  if(!corpo)return "";
+  const aberta=!!opts.atencao||contaSecaoAberta(id,!!opts.aberta);
+  return `<details class="conta-sec ${opts.classe||""}" data-secao="${id}" data-atencao="${opts.atencao?1:0}" ${aberta?"open":""} ontoggle="contaSecaoToggle(this)"><summary><span>${titulo}</span>${resumo?`<span class="resumo">${resumo}</span>`:""}<span class="chev" aria-hidden="true">›</span></summary><div class="conta-sec-corpo">${corpo}</div></details>`;
+}
+function aparelhosResumo(){
+  try{const r=aparelhosEstado().resumo;
+    if(r)return (r.ativos_30d??r.ativos??0)+" ativo(s) em 30 dias";
+  }catch(e){}
+  return "instalações desta conta";
+}
+function adminResumo(){
+  if(!contaDono())return "";
+  const m=adminEstado.resumo&&adminEstado.resumo.metricas;
+  return m?(m.contas||0)+" conta(s) · "+(m.suporte_aberto||0)+" suporte aberto":"só para a conta dona";
+}
+function saudeResumo(){
+  const c=cofreStatus;
+  return c.estado==="ok"?"✅ cópia verificada":c.estado==="erro"?"⚠️ cópia com erro":"cofre e integridade";
+}
+function comoFuncionaHTML(){
+  return `<div class="conta-passos">
+    <div class="conta-passo"><span class="n">1</span><p><strong>Entre do seu jeito.</strong> Google ou código enviado ao seu e-mail — sem criar mais uma senha.</p></div>
+    <div class="conta-passo"><span class="n">2</span><p><strong>Confirme antes de enviar.</strong> Seus perfis só são copiados para a conta depois do seu “sim”.</p></div>
+    <div class="conta-passo"><span class="n">3</span><p><strong>Use em qualquer aparelho.</strong> Sem internet, continua offline; ao reconectar, sincroniza com seus outros aparelhos e com quem você convidar. Se o mesmo lançamento mudar em dois lugares, vale a alteração mais recente.</p></div>
+  </div>`;
+}
 function viewEntrada(){
   const fila=syncEstado().fila.length, filaResumo=syncResumoFila();
   const sessao=syncEstado().sessao, usuario=syncEstado().usuario;
@@ -4915,25 +4970,42 @@ function viewEntrada(){
       <button class="btn sec" onclick="simEntrada('email')">Reenviar código / trocar e-mail</button>
     </div>`;
   }else if(entradaSim==="dentro"){
-    corpo=`<div class="card">
-      <strong>✅ Conta conectada${usuario&&usuario.email?" — "+esc(usuario.email):""}</strong>
-      <p class="muted" style="margin-top:8px">Seus perfis neste aparelho sobem para a sua conta e passam a sincronizar com seus outros aparelhos e com as pessoas convidadas.</p>
-      ${fila?`<p style="margin-top:10px">⏳ <strong>${fila} pendente${fila===1?"":"s"} ainda não sincronizado${fila===1?"":"s"}${filaResumo?" ("+esc(filaResumo)+")":""}${syncFilaPausada().length?" — "+syncFilaPausada().length+" pausado(s), sem reenvio automático":""}.</strong>${syncEstado().sincronizando?`<br><span class="muted">Sincronizando agora…</span>`:""}${syncEstado().ultimoErro?`<br><span class="muted">Último erro: ${esc(syncEstado().ultimoErro)}${syncEstado().ultimoErroVersao?" ("+esc(syncEstado().ultimoErroVersao)+")":""}</span>`:""}${syncDiagnosticoOrfasHTML()}</p>`:`<p style="margin-top:10px">☁️ Sincronizado • fila vazia</p>`}
-      ${syncEstado().trocaContaPendente?`<button class="btn" onclick="entradaTrocaManter()">Manter neste aparelho, sem enviar (recomendado)</button>
+    const st=syncEstado();
+    const atencaoSync=!!(fila||st.ultimoErro||st.trocaContaPendente||st.migracaoPendente);
+    const statusCorpo=`
+      <p class="muted">Seus perfis neste aparelho sobem para a sua conta e passam a sincronizar com seus outros aparelhos e com as pessoas convidadas.</p>
+      ${fila?`<p style="margin-top:10px">⏳ <strong>${fila} pendente${fila===1?"":"s"} ainda não sincronizado${fila===1?"":"s"}${filaResumo?" ("+esc(filaResumo)+")":""}${syncFilaPausada().length?" — "+syncFilaPausada().length+" pausado(s), sem reenvio automático":""}.</strong>${st.sincronizando?`<br><span class="muted">Sincronizando agora…</span>`:""}${st.ultimoErro?`<br><span class="muted">Último erro: ${esc(st.ultimoErro)}${st.ultimoErroVersao?" ("+esc(st.ultimoErroVersao)+")":""}</span>`:""}${syncDiagnosticoOrfasHTML()}</p>`:`<p style="margin-top:10px">☁️ Sincronizado • fila vazia</p>`}
+      ${st.trocaContaPendente?`<button class="btn" onclick="entradaTrocaManter()">Manter neste aparelho, sem enviar (recomendado)</button>
       <button class="btn sec" onclick="entradaTrocaEnviar()">Enviar estes dados para esta conta</button>
       <button class="btn sec" onclick="entradaTrocaApagar()">Apagar deste aparelho e baixar os desta conta</button>`
-      :syncEstado().migracaoPendente?`<button class="btn" onclick="entradaConfirmarMigracao()">Confirmar migração e sincronizar</button>`:`<button class="btn sec" onclick="syncAgora({manual:true}).then(render)">Sincronizar agora</button>
+      :st.migracaoPendente?`<button class="btn" onclick="entradaConfirmarMigracao()">Confirmar migração e sincronizar</button>`:`<button class="btn sec" onclick="syncAgora({manual:true}).then(render)">Sincronizar agora</button>
       <button class="btn sec" onclick="syncConferirContagem()">🔢 Conferir contagem por perfil</button>
       <button class="btn sec" onclick="syncReparoManual()">🩹 Baixar tudo de novo (reparo)</button>
-      ${(()=>{const r=usuario&&syncEstado().reparoPullPorConta[usuario.id];return r?`<p class="muted" style="margin-top:8px;font-size:.85rem">🩹 Reparo de sincronização concluído neste aparelho em ${new Date(r.em).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}${r.aplicados!=null?` (${r.aplicados} registro(s) conferido(s)/atualizado(s))`:""}.</p>`:`<p style="margin-top:8px;font-size:.9rem">🩹 <strong>Reparo ainda não rodou neste aparelho.</strong> Toque em “Sincronizar agora” com internet: o app baixa tudo de novo e traz o que faltar. Se o saldo divergir em outro aparelho, o reparo precisa rodar <strong>naquele</strong> aparelho, com a versão nova aberta.</p>`;})()}
+      ${(()=>{const r=usuario&&st.reparoPullPorConta[usuario.id];return r?`<p class="muted" style="margin-top:8px;font-size:.85rem">🩹 Reparo de sincronização concluído neste aparelho em ${new Date(r.em).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}${r.aplicados!=null?` (${r.aplicados} registro(s) conferido(s)/atualizado(s))`:""}.</p>`:`<p style="margin-top:8px;font-size:.9rem">🩹 <strong>Reparo ainda não rodou neste aparelho.</strong> Toque em “Sincronizar agora” com internet: o app baixa tudo de novo e traz o que faltar. Se o saldo divergir em outro aparelho, o reparo precisa rodar <strong>naquele</strong> aparelho, com a versão nova aberta.</p>`;})()}
       ${syncContagemHTML()}
-      ${syncFilaDiagnosticoHTML()}${syncFilaLimpaHTML()}
-      <button class="btn danger" onclick="formLimparAparelho()">🧹 Limpar este aparelho/app</button>
-      <p class="muted" style="margin-top:6px;font-size:.85rem">Limpa dados e fila órfã só deste aparelho, com backup obrigatório. Não apaga o servidor nem outros aparelhos.</p>`}
-      ${aparelhosHTML()}
+      ${syncFilaDiagnosticoHTML()}${syncFilaLimpaHTML()}`}`;
+    const contaCorpo=`
+      <p><strong>✅ Conta conectada${usuario&&usuario.email?" — "+esc(usuario.email):""}</strong></p>
       <button class="btn sec" onclick="entradaSair()">Sair da conta</button>
       <p class="muted" style="margin-top:10px;font-size:.85rem">Sair não apaga nada: os dados continuam neste aparelho e na sua conta.</p>
-      <p class="muted" style="margin-top:4px;font-size:.75rem">Versão do app: ${APP_VERSAO}</p>
+      <p class="muted" style="margin-top:4px;font-size:.75rem">Versão do app: ${APP_VERSAO}</p>`;
+    const perigoCorpo=(!st.trocaContaPendente&&!st.migracaoPendente)?`
+      <button class="btn danger" onclick="formLimparAparelho()">🧹 Limpar este aparelho/app</button>
+      <p class="muted" style="margin-top:6px;font-size:.85rem">Limpa dados e fila órfã só deste aparelho, com backup obrigatório. Não apaga o servidor nem outros aparelhos.</p>`:"";
+    corpo=`<div class="conta-secoes">
+      ${contaSecao("status","☁️ Status e sincronização",
+        fila?`⏳ ${fila} pendente${fila===1?"":"s"}`:"✅ fila vazia",
+        statusCorpo,{aberta:true,atencao:atencaoSync,classe:"larga"})}
+      ${contaSecao("conta","👤 Conta",esc((usuario&&usuario.email)||""),
+        contaCorpo)}
+      ${contaSecao("aparelhos","📱 Aparelhos conectados",aparelhosResumo(),aparelhosHTML())}
+      ${contaSecao("admin","🛠️ Administrador",adminResumo(),adminHTML(),
+        {classe:"larga",atencao:!!(adminEstado.resumo&&adminEstado.resumo.metricas&&adminEstado.resumo.metricas.suporte_aberto)})}
+      ${contaSecao("suporte","🎧 Suporte","enviar e acompanhar chamados",suporteClienteHTML())}
+      ${contaSecao("saude","🩺 Saúde do app",saudeResumo(),saudeAppHTML(false),
+        {atencao:!!window.__financasLocalProblema})}
+      ${contaSecao("perigo","⚠️ Zona de perigo","limpar este aparelho",perigoCorpo,{classe:"perigo"})}
+      ${contaSecao("como","ℹ️ Como funciona","sem complicação",comoFuncionaHTML())}
     </div>`;
   }else{
     corpo=`<div class="card">
@@ -4943,13 +5015,15 @@ function viewEntrada(){
       <button class="btn" onclick="simEntrada('dentro')">Simular reconectar</button>
     </div>`;
   }
-  return `${headerPerfil()}<h2>👤 Conta e sincronização</h2>${selo}${conviteBannerHTML()}${bloqueioHTML()}${!usuario?aparelhosHTML():""}${corpo}${adminHTML()}${saudeAppHTML()}
-  <div class="card"><strong>Como funciona, sem complicação</strong>
-  <div class="conta-passos">
-    <div class="conta-passo"><span class="n">1</span><p><strong>Entre do seu jeito.</strong> Google ou código enviado ao seu e-mail — sem criar mais uma senha.</p></div>
-    <div class="conta-passo"><span class="n">2</span><p><strong>Confirme antes de enviar.</strong> Seus perfis só são copiados para a conta depois do seu “sim”.</p></div>
-    <div class="conta-passo"><span class="n">3</span><p><strong>Use em qualquer aparelho.</strong> Sem internet, continua offline; ao reconectar, sincroniza com seus outros aparelhos e com quem você convidar. Se o mesmo lançamento mudar em dois lugares, vale a alteração mais recente.</p></div>
-  </div></div>`;
+  const secoesFora=entradaSim==="dentro"?"":`<div class="conta-secoes">
+    ${!usuario?contaSecao("aparelhos","📱 Aparelhos conectados",aparelhosResumo(),aparelhosHTML()):""}
+    ${contaSecao("admin","🛠️ Administrador",adminResumo(),adminHTML(),{classe:"larga"})}
+    ${contaSecao("suporte","🎧 Suporte","enviar e acompanhar chamados",suporteClienteHTML())}
+    ${contaSecao("saude","🩺 Saúde do app",saudeResumo(),saudeAppHTML(false),
+      {atencao:!!window.__financasLocalProblema})}
+    ${contaSecao("como","ℹ️ Como funciona","sem complicação",comoFuncionaHTML())}
+  </div>`;
+  return `${headerPerfil()}<h2>👤 Conta e sincronização</h2>${selo}${conviteBannerHTML()}${corpo}${secoesFora}`;
 }
 
 /* ---------- Aparência e acessibilidade (neste aparelho) ---------- */
@@ -4993,6 +5067,28 @@ function aparenciaHTML(){
   <label class="checkline" style="display:flex;justify-content:space-between;align-items:center;padding:14px 4px 4px;border-top:1px solid var(--card2);margin-top:12px"><span><strong>Contraste reforçado</strong><br><span class="muted">Texto e bordas mais fortes para ler melhor.</span></span><input type="checkbox" ${contrasteAtual()?"checked":""} onchange="definirContraste(this.checked)" style="width:28px;height:28px;flex:none" aria-label="Contraste reforçado"></label>
   <p class="muted" style="margin-top:8px">Botões principais já têm toque confortável (mínimo de 48px) e o menu inferior não muda de tamanho.</p></div>`;
 }
+/* Menu Backup próprio (v45, pedido de Gilton): arquivo JSON e cópia
+   automática deste aparelho num lugar só, sem duplicar em Mais/Saúde e
+   sem confundir com sincronização (que mora em Conta). */
+function viewBackup(){
+  const c=cofreStatus;
+  const cofreTxt=c.estado==="ok"?`✅ Cópia verificada${c.em?" em "+esc(new Date(c.em).toLocaleString("pt-BR")):""}${c.contagens?" — "+c.contagens.transacoes.toLocaleString("pt-BR")+" lançamento(s)":""}.`
+    :c.estado==="erro"?`⚠️ Cópia indisponível: ${esc(c.erro||"erro")}. Exporte o arquivo JSON abaixo.`
+    :"⏳ Verificando a cópia deste aparelho…";
+  return `${headerPerfil()}<h2>💾 Backup</h2>
+  <div class="aviso">💾 <strong>Backup não é sincronização.</strong> Backup é um <strong>arquivo seu</strong>, guardado onde você mandar. Sincronização copia para a sua conta e outros aparelhos — fica em <strong>Conta e sincronização</strong>.</div>
+  <div class="card"><strong>📁 Arquivo de backup (JSON)</strong>
+  <p class="muted" style="margin-top:8px">Arquivo com <strong>todos os dados do app</strong> (perfis, contas, cartões, categorias e lançamentos). Guarde em local seguro; para recuperar em outro aparelho ou versão, restaure esse arquivo aqui.</p>
+  <button class="btn sec" onclick="exportarBackup()">⬇️ Exportar backup (JSON)</button>
+  <button class="btn sec" onclick="document.getElementById('backup-file').click()">⬆️ Restaurar backup (JSON)</button>
+  <input type="file" id="backup-file" accept=".json,application/json" style="display:none" onchange="restaurarBackupArquivo(this)">
+  <p class="muted" style="margin-top:8px">⚠️ Restaurar <strong>substitui todos os dados atuais</strong> pelos do arquivo. Antes de restaurar, exporte um backup do estado atual se quiser poder voltar atrás.</p></div>
+  <div class="card"><strong>🛟 Cópia automática deste aparelho</strong>
+  <p class="muted" style="margin-top:8px">${cofreTxt}<br>Cópia de segurança guardada <strong>só neste aparelho/navegador</strong>, atualizada a cada gravação. Não vai para a conta nem para outro aparelho — para isso, sincronização ou o arquivo acima.</p>
+  <button class="btn sec" onclick="cofreGravar().then(()=>{render();mostrarToast('✅ Cópia local atualizada e verificada.')}).catch(e=>alert(e.message))">🛟 Atualizar cópia local agora</button>
+  <button class="btn sec" onclick="cofreRestaurar('atual')">🛟 Restaurar cópia local</button></div>
+  <button class="btn sec" onclick="ir('entrada')">👤 Conta e sincronização</button>`;
+}
 function viewMais(){
   return `${headerPerfil()}<h2>Mais</h2>
   <button class="btn sec" onclick="ir('config')">⚙️ Configurações do perfil (módulos e painéis)</button>
@@ -5005,13 +5101,7 @@ function viewMais(){
   <button class="btn sec" onclick="exportarCSV()">⬇️ Exportar CSV do mês</button>
   <button class="btn sec" onclick="ir('importar')">⬆️ Importar extrato (OFX / CSV / Excel)</button>
   <button class="btn sec" onclick="ir('importar-cadastros')">📥 Importar cadastros (CSV / Excel)</button>
-  <div class="card"><strong>💾 Backup dos dados</strong>
-  <p class="muted" style="margin-top:8px">Exporte um arquivo JSON com <strong>todos os dados do app</strong> (perfis, contas, cartões, categorias e lançamentos) e guarde em local seguro. Para recuperar em outro aparelho ou versão, restaure esse arquivo aqui.</p>
-  <button class="btn sec" onclick="exportarBackup()">⬇️ Exportar backup (JSON)</button>
-  <button class="btn sec" onclick="document.getElementById('backup-file').click()">⬆️ Restaurar backup (JSON)</button>
-  <input type="file" id="backup-file" accept=".json,application/json" style="display:none" onchange="restaurarBackupArquivo(this)">
-  <p class="muted" style="margin-top:8px">⚠️ Restaurar <strong>substitui todos os dados atuais</strong> pelos do arquivo. Antes de restaurar, exporte um backup do estado atual se quiser poder voltar atrás.</p></div>
-  ${aparenciaHTML()}
+  <button class="btn sec" onclick="ir('backup')">💾 Backup — arquivo e cópia deste aparelho</button>
   <button class="btn sec" onclick="ir('entrada')">👤 Conta e sincronização</button>
   <button class="btn sec" onclick="ir('privacidade')">🔒 Privacidade, LGPD e Termos de Uso</button>
   <a class="btn sec" style="display:block;text-align:center;text-decoration:none" href="beneficios.html">✨ Benefícios do Finanças Casa e Negócio</a>
@@ -5027,7 +5117,7 @@ function viewMais(){
 function viewConfig(){
   const p=perfilAtivo();if(!p)return semPerfil();const cfg=configPerfil(p);
   const linha=(grupo,k,lab)=>`<label class="checkline" style="display:flex;justify-content:space-between;align-items:center;padding:12px 4px;border-bottom:1px solid #24365a"><span>${lab}</span><input type="checkbox" ${cfg[grupo][k]?"checked":""} onchange="toggleConfig('${grupo}','${k}',this.checked)" style="width:26px;height:26px"></label>`;
-  return `${headerPerfil()}<h2>⚙️ Configurações do perfil</h2>
+  return `${headerPerfil()}<h2>⚙️ Configurações</h2>
   <p class="muted" style="margin-top:6px">Perfil <strong style="color:#fff">${esc(p.nome)}</strong> • nível ${cfg.nivel==="simples"?"Simples":"Avançado"}</p>
   <div class="aviso">Desligar um módulo ou painel <strong>não apaga nem altera nenhum dado</strong> — só simplifica a tela. Ao religar, tudo volta como estava.</div>
   <div class="card"><strong>Nível do perfil</strong>
@@ -5035,6 +5125,10 @@ function viewConfig(){
     <p class="muted">Aplicar um nível ajusta os módulos e painéis abaixo de uma vez; depois você pode ligar/desligar item a item.</p></div>
   <div class="card"><strong>O que este perfil controla (módulos)</strong>${MODULOS.map(([k,l])=>linha("modulos",k,l)).join("")}</div>
   <div class="card"><strong>Painéis da tela Resumo</strong>${PAINEIS.map(([k,l])=>linha("paineis",k,l)).join("")}</div>
+  <h2>⚙️ Ajustes deste aparelho</h2>
+  <p class="muted" style="margin-top:6px">Aparência, letra e bloqueio valem só neste aparelho/navegador — não mudam dados nem sincronização.</p>
+  ${aparenciaHTML()}
+  ${bloqueioHTML()}
   <button class="btn" onclick="ir('resumo')">Ver o Resumo</button>`;
 }
 function toggleConfig(grupo,k,ligado){if(!exigirEdicaoPerfil())return render();const cfg=configPerfil();cfg[grupo][k]=!!ligado;salvar();render();}
@@ -5541,12 +5635,12 @@ function exportarRelatorioPDF(){
 }
 
 function render(manterFoco){
-  const views={resumo:viewResumo,perfis:viewPerfis,contas:viewContas,transacoes:viewTransacoes,cartoes:viewCartoes,categorias:viewCategorias,graficos:viewGraficos,relatorios:viewRelatorios,orcamentos:viewOrcamentos,metas:viewMetas,mais:viewMais,config:viewConfig,planos:viewPlanos,importar:viewImportar,'importar-cadastros':viewImportarCadastros,onboarding:viewOnboarding,privacidade:viewPrivacidade,entrada:viewEntrada};
+  const views={resumo:viewResumo,perfis:viewPerfis,contas:viewContas,transacoes:viewTransacoes,cartoes:viewCartoes,categorias:viewCategorias,graficos:viewGraficos,relatorios:viewRelatorios,orcamentos:viewOrcamentos,metas:viewMetas,mais:viewMais,config:viewConfig,planos:viewPlanos,importar:viewImportar,'importar-cadastros':viewImportarCadastros,onboarding:viewOnboarding,privacidade:viewPrivacidade,entrada:viewEntrada,backup:viewBackup};
   if(state.onboardingPendente&&view!=="privacidade")view="onboarding";
   // Sem perfil ativo (ex.: cópia desativada antes do convite): telas de
   // lançamento/resumo não podem cair no perfil arquivado. Meus perfis é
   // a tela de espera; conta, privacidade, planos e backup seguem livres.
-  if(!perfilAtivo()&&!["perfis","entrada","privacidade","onboarding","planos","mais"].includes(view))view="perfis";
+  if(!perfilAtivo()&&!["perfis","entrada","privacidade","onboarding","planos","mais","backup"].includes(view))view="perfis";
   $app.innerHTML=(views[view]||viewResumo)();
   const semNav=view==="onboarding";
   document.getElementById("bottomnav").style.display=semNav?"none":"";
@@ -5555,7 +5649,7 @@ function render(manterFoco){
   if(esconderFab)fecharFabMenu(); // no painel admin o "+" não cobre a busca
   let nav=[["resumo","Resumo"],["contas","Contas"],["transacoes","Transações"],["cartoes","Cartões"],["mais","Mais"]];
   nav=nav.filter(([k])=>k==="resumo"||k==="mais"||(k==="contas"&&contasVisiveis())||(k==="transacoes"&&(modOn("despesas")||modOn("receitas")||contasVisiveis()))||(k==="cartoes"&&modOn("cartoes")));
-  const navAtivo=["mais","categorias","graficos","relatorios","orcamentos","metas","config","planos","importar","importar-cadastros","privacidade","perfis","entrada"].includes(view)?"mais":view;
+  const navAtivo=["mais","categorias","graficos","relatorios","orcamentos","metas","config","planos","importar","importar-cadastros","privacidade","perfis","entrada","backup"].includes(view)?"mais":view;
   const iconesNav={resumo:'<path d="M4 11 12 4l8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-6h4v6"/>',contas:'<path d="M3 9 12 4l9 5"/><path d="M5 10v8M10 10v8M14 10v8M19 10v8"/><path d="M3 21h18"/>',transacoes:'<path d="M4 7h13l-3-3"/><path d="M20 17H7l3 3"/>',cartoes:'<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M7 15h4"/>',mais:'<path d="M4 7h16M4 12h16M4 17h16"/>'};
   document.getElementById("bottomnav").innerHTML=nav.map(([k,l])=>`<button class="${navAtivo===k?"ativo":""}" onclick="${k==="mais"?"abrirGaveta()":`ir('${k}')`}" ${k==="mais"?'aria-haspopup="true"':""} aria-label="${l}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconesNav[k]}</svg><span>${l}</span></button>`).join("");
   const sb=document.getElementById("sidebar");
@@ -5580,7 +5674,7 @@ function itensMenu(){
       ...(modOn("relatorios")?[["graficos","📊","Gráficos"],["relatorios","📑","Relatórios"]]:[])]],
     ["Conta e dados",[["planos","💎","Planos"],["config","⚙️","Configurações"],
       ["importar","⬆️","Importar extrato"],["importar-cadastros","📥","Importar cadastros"],
-      ["mais","💾","Backup e mais"],["entrada","👤","Conta e sincronização"],["privacidade","🔒","Privacidade e termos"]]]
+      ["backup","💾","Backup"],["mais","☰","Mais"],["entrada","👤","Conta e sincronização"],["privacidade","🔒","Privacidade e termos"]]]
   ];
   return itens.filter(([,lista])=>lista.length);
 }
