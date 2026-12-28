@@ -140,6 +140,27 @@ check("explica convidada vê só compartilhado", index.includes("somente o perfi
 check("divergência comparável tem ação", index.includes("Recolocar este perfil na fila"));
 check("categorias fora nomeadas", index.includes("foraCategorias") && index.includes("explicam o aparelho ter mais categorias"));
 
+
+// 13. Limpeza segura de categorias sem uso (v42)
+check("limpeza categorias presente", index.includes("function formLimpezaCategorias()") && index.includes("Limpar categorias sem uso (todos os perfis)"));
+check("limpeza lista por perfil com classe do contador", index.includes("function limpezaCategoriasAnalise()") && index.includes("fora da comparação do contador"));
+check("limpeza só zero uso (lançamento/orçamento/subcategoria)", index.includes("if(i.uso.tx||i.uso.orc)return;") && index.includes("subs.every(x=>x.elegivel)"));
+check("limpeza bloqueia leitor", index.includes('papel==="leitor"') && index.includes("limpeza bloqueada aqui"));
+check("limpeza arquivar ou excluir", index.includes("aplicarLimpezaCategorias('arquivar')") && index.includes("aplicarLimpezaCategorias('excluir')"));
+check("limpeza backup automático + desfazer", index.includes("state.limpezaCategoriasBackup=") && index.includes("function desfazerLimpezaCategorias()"));
+check("limpeza revalida uso ao aplicar", index.includes("Revalida na hora de aplicar"));
+check("limpeza sem acesso só neste aparelho", index.includes("servidor de outra pessoa não é tocado") && index.includes('f.op==="delete"&&idsSo.has(f.id)'));
+check("contador oferece limpeza das fora", index.includes("inclui as ${foraCategorias.toLocaleString"));
+
+
+// 14. Concluir principais de despesas (v42): receitas intocadas, nenhuma despesa fora
+check("principais só despesas no botão/prévia", index.includes("Concluir principais de despesas") && index.includes("Receitas não mexem"));
+check("aplicar filtra recorte de despesas", index.includes('reparentar:plano.reparentar.filter(r=>tipoCat(r.id)==="despesa")') && index.includes('arquivar:plano.arquivar.filter(id=>tipoCat(id)==="despesa")'));
+check("mapa despesas definição Gilton 23h05", index.includes('"cartoes > fatura":["Outras Despesas",1]') && index.includes('"saude":["Saúde e Educação",0]') && index.includes('"educacao":["Saúde e Educação",0]') && index.includes('"projetos":["Outras Despesas",0]') && index.includes("Casa e Moradia, Saúde e Educação, Pessoal e Lazer e Outras Despesas"));
+check("prévia árvore despesas + fora nomeadas", index.includes("arvoreDespesas") && index.includes("despesasFora") && index.includes("Nenhuma despesa ativa fora das 4 principais"));
+check("categorias agrupadas principal/sub", index.includes("Despesas — principal e subcategorias") && index.includes("Arquivadas (${arquivadas.length})"));
+check("limpeza arquivado enfileira à mão", index.includes("arquivadosFila") && index.includes("bloqueado até restaurar"));
+
 console.log(`Testes: ${ok} ok, ${falhas.length} falha(s)`);
 falhas.forEach(f => console.log("  ✗ " + f));
 process.exit(falhas.length ? 1 : 0);
