@@ -130,6 +130,16 @@ check("gráfico saldo margem do eixo e card", index.includes("PADX=32") && index
 check("menu rótulos curtos sem quebra", index.includes('["orcamentos","🎯","Orçamentos"]') && index.includes("white-space:nowrap"));
 check("conteúdo PC largo e centrado", index.includes("max-width:960px") && index.includes("100vw - 1236px"));
 
+// 12. Contador por perfil v41: local/sem acesso fora dos totais comparáveis
+check("contador classifica perfis", index.includes("function syncClassificarPerfilContagem") &&
+  ["compartilhado","sincronizado","local","sem-acesso"].every(k=>index.includes('classe="'+k+'"')||index.includes('classe:"'+k+'"')));
+check("contador busca perfis acessíveis no servidor", index.includes("perfis_financeiros?select=id,nome,dono_id,extra"));
+check("contador conta por perfil_id", index.includes("&perfil_id=eq."));
+check("totais só comparáveis", index.includes("const comparaveis=perfis.filter(p=>p.comparavel)"));
+check("explica convidada vê só compartilhado", index.includes("somente o perfil compartilhado com ela"));
+check("divergência comparável tem ação", index.includes("Recolocar este perfil na fila"));
+check("categorias fora nomeadas", index.includes("foraCategorias") && index.includes("explicam o aparelho ter mais categorias"));
+
 console.log(`Testes: ${ok} ok, ${falhas.length} falha(s)`);
 falhas.forEach(f => console.log("  ✗ " + f));
 process.exit(falhas.length ? 1 : 0);

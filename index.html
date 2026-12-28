@@ -840,7 +840,7 @@ function registrarErroLocal(origem,erro){
   try{
     const lista=JSON.parse(localStorage.getItem(ERROS_KEY)||"[]");
     const msg=String(erro&&erro.message||erro||"erro").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,"[e-mail]").slice(0,180);
-    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v40-20261227"});
+    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v41-20261227"});
     localStorage.setItem(ERROS_KEY,JSON.stringify(lista.slice(-30)));
   }catch(e){}
 }
@@ -899,7 +899,7 @@ function limparFilaDuplicada(){
 function diagnosticoSuporte(){
   const s=syncEstado(),integ=integridadeUltima||verificarIntegridadeLocal();
   return {
-    produto:"Finanças Casa e Negócio",versao:"financas-v40-20261227",
+    produto:"Finanças Casa e Negócio",versao:"financas-v41-20261227",
     geradoEm:new Date().toISOString(),
     aparelho:{tipo:matchMedia("(pointer:coarse)").matches?"celular/tablet":"computador",
       instalado:typeof instalarJa==="function"?instalarJa():false,
@@ -3658,7 +3658,7 @@ function suporteClienteHTML(){
   </div>`;
 }
 
-const APP_VERSAO="financas-v40-20261227";
+const APP_VERSAO="financas-v41-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -3904,37 +3904,138 @@ function syncContagemAparelho(colecao){
   const perfisEx=new Set((state.perfis||[]).filter(p=>p.exemplo).map(p=>p.id));
   return (state[colecao]||[]).filter(e=>!e.exemplo&&!perfisEx.has(e.perfilId)).length;
 }
+function syncContagemLocalPerfil(perfilId,colecao){
+  if(colecao==="perfis")return syncPerfilPorId(perfilId)?1:0;
+  return (state[colecao]||[]).filter(e=>!e.exemplo&&e.perfilId===perfilId).length;
+}
+function syncClassificarPerfilContagem(p,servidorPerfil){
+  // O contador antigo somava TODOS os perfis do aparelho e comparava
+  // com os perfis que o servidor libera para esta conta. Perfil só
+  // local, cópia sem acesso e arquivado inflavam o aparelho (ex.:
+  // 315 categorias aqui × 280 no servidor) e viravam "divergência"
+  // falsa. Agora cada perfil tem classe própria e só sincronizado/
+  // compartilhado ativo entra nos totais comparáveis.
+  const u=usuarioAtualSync();
+  const papel=p?papelNoPerfil(p):(servidorPerfil&&u&&servidorPerfil.dono_id!==u.id?"editor":"dono");
+  const arquivado=!!((p&&perfilArquivado(p))||
+    (servidorPerfil&&servidorPerfil.extra&&(servidorPerfil.extra.arquivadoPerfil||servidorPerfil.extra.arquivadoDuplicado)));
+  const membrosReais=new Set(((p&&p.membros)||[]).filter(m=>m.userId).map(m=>m.userId));
+  let classe,rotulo,explicacao;
+  if(papel==="sem-acesso"||(!servidorPerfil&&p&&(p.compartilhado||(p.donoId&&u&&p.donoId!==u.id)))){
+    classe="sem-acesso";rotulo="🚫 Sem acesso";
+    explicacao="Cópia neste aparelho sem acesso conferido: não sobe, não entra na comparação e outra conta não vê este perfil.";
+  }else if(!servidorPerfil){
+    classe="local";rotulo="📱 Só neste aparelho";
+    explicacao="Ainda não está no servidor: fora da comparação. Outra conta não vê este perfil até ele sincronizar e ser compartilhado.";
+  }else if(servidorPerfil.dono_id!==(u&&u.id)||membrosReais.size>1){
+    classe="compartilhado";rotulo="🤝 Compartilhado";
+    explicacao=servidorPerfil.dono_id===(u&&u.id)
+      ?"Seu perfil compartilhado com outra pessoa: entra na comparação. A conta convidada vê só este perfil, não os demais perfis deste aparelho."
+      :"Perfil de outra pessoa compartilhado com você: entra na comparação deste perfil.";
+  }else{
+    classe="sincronizado";rotulo="☁️ Sincronizado";
+    explicacao="Seu perfil no servidor: entra na comparação servidor × aparelho.";
+  }
+  const comparavel=!!servidorPerfil&&classe!=="sem-acesso"&&!arquivado;
+  if(arquivado)explicacao+=" Arquivado/desativado: fora dos totais comparáveis enquanto estiver arquivado.";
+  return {classe,rotulo,papel,arquivado,comparavel,explicacao};
+}
+async function syncContagemServidorPerfil(perfilId,colecao,temServidor){
+  if(!temServidor)return null;
+  if(colecao==="perfis")return 1;
+  const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+COLECOES_SYNC[colecao].tabela+
+    "?select=id&excluido_em=is.null&perfil_id=eq."+encodeURIComponent(perfilId),
+    {method:"HEAD",headers:Object.assign({},syncCabecalhos(),{"Prefer":"count=exact"})});
+  if(!resp.ok)throw new Error("HTTP "+resp.status);
+  const faixa=resp.headers.get("content-range")||"";
+  const servidor=parseInt(faixa.split("/")[1],10);
+  if(isNaN(servidor))throw new Error("sem contagem");
+  return servidor;
+}
 async function syncConferirContagem(){
-  // Contador servidor × aparelho: pulo de sincronização aparece nomeado
-  // aqui, em vez de virar diferença de saldo sem explicação.
+  // Contador por perfil: totais comparáveis só com perfis que o
+  // servidor libera para esta conta. Local/sem acesso/arquivado são
+  // nomeados à parte, com a quantidade que explica a diferença.
   const s=syncEstado();
   if(!s.usuario||!s.usuario.id)return;
   await syncRenovarSessao(false);
-  const linhas=[];
-  for(const colecao of Object.keys(COLECOES_SYNC)){
-    let servidor=null,erro=null;
-    try{
-      const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+COLECOES_SYNC[colecao].tabela+
-        "?select=id&excluido_em=is.null",
-        {method:"HEAD",headers:Object.assign({},syncCabecalhos(),{"Prefer":"count=exact"})});
-      if(!resp.ok)throw new Error("HTTP "+resp.status);
-      const faixa=resp.headers.get("content-range")||"";
-      servidor=parseInt(faixa.split("/")[1],10);
-      if(isNaN(servidor))throw new Error("sem contagem");
-    }catch(e){erro=e.message;}
-    linhas.push({colecao,rotulo:ROTULOS_COLECOES[colecao]||colecao,
-      servidor,aparelho:syncContagemAparelho(colecao),erro});
+  let perfisServidor=[],erroGeral=null;
+  try{
+    const resp=await fetch(SYNC_CONFIG.url+
+      "/rest/v1/perfis_financeiros?select=id,nome,dono_id,extra&excluido_em=is.null&order=nome.asc",
+      {headers:syncCabecalhos()});
+    if(!resp.ok)throw new Error("HTTP "+resp.status);
+    perfisServidor=await resp.json();
+  }catch(e){erroGeral=e.message;}
+  const servidorPorId=new Map((perfisServidor||[]).map(p=>[p.id,p]));
+  const locais=(state.perfis||[]).filter(p=>syncPerfilReal(p));
+  const ids=new Set([...locais.map(p=>p.id),...servidorPorId.keys()]);
+  const perfis=[];
+  for(const id of ids){
+    const p=syncPerfilPorId(id),sp=servidorPorId.get(id)||null;
+    const cls=syncClassificarPerfilContagem(p,sp);
+    const linhas=[];
+    for(const colecao of Object.keys(COLECOES_SYNC)){
+      let servidor=null,erro=null;
+      try{servidor=await syncContagemServidorPerfil(id,colecao,!!sp);}
+      catch(e){erro=e.message;}
+      linhas.push({colecao,rotulo:ROTULOS_COLECOES[colecao]||colecao,servidor,
+        aparelho:p?syncContagemLocalPerfil(id,colecao):0,erro});
+    }
+    const filaPerfil=s.fila.filter(f=>syncPerfilIdFila(f)===id);
+    perfis.push({id,nome:(p&&p.nome)||(sp&&sp.nome)||"Perfil",
+      codigo:p?codigoPerfil(p):String(id).slice(0,8),...cls,
+      fila:filaPerfil.length,filaPausada:filaPerfil.filter(f=>syncFilaItemBloqueado(f)).length,
+      totalServidor:sp?linhas.reduce((a,l)=>a+(l.servidor||0),0):null,
+      totalAparelho:linhas.reduce((a,l)=>a+l.aparelho,0),linhas});
   }
-  s.conferenciaContagem={uid:s.usuario.id,em:new Date().toISOString(),fila:s.fila.length,linhas};
+  // Registros órfãos (perfilId sem perfil neste aparelho nem no
+  // servidor) também explicam aparelho > servidor: grupo próprio,
+  // fora da comparação, nunca somado em silêncio.
+  const orfaos=Object.keys(COLECOES_SYNC).filter(c=>c!=="perfis").map(colecao=>({
+    colecao,rotulo:ROTULOS_COLECOES[colecao]||colecao,servidor:null,erro:null,
+    aparelho:(state[colecao]||[]).filter(e=>!e.exemplo&&e.perfilId&&!ids.has(e.perfilId)&&
+      !syncPerfilPorId(e.perfilId)).length}));
+  if(orfaos.some(l=>l.aparelho))perfis.push({id:"sem-perfil",nome:"Registros sem perfil",
+    codigo:"—",classe:"sem-acesso",rotulo:"🚫 Sem acesso",papel:"sem-acesso",arquivado:false,
+    comparavel:false,fila:s.fila.filter(f=>!syncPerfilIdFila(f)).length,
+    filaPausada:s.fila.filter(f=>!syncPerfilIdFila(f)&&syncFilaItemBloqueado(f)).length,
+    explicacao:"Registros cujo perfil não existe neste aparelho nem no servidor acessível: fora da comparação.",
+    totalServidor:null,totalAparelho:orfaos.reduce((a,l)=>a+l.aparelho,0),
+    linhas:[{colecao:"perfis",rotulo:"Perfis",servidor:null,aparelho:0,erro:null},...orfaos]});
+  const ordem={compartilhado:0,sincronizado:1,local:2,"sem-acesso":3};
+  perfis.sort((a,b)=>(ordem[a.classe]-ordem[b.classe])||a.nome.localeCompare(b.nome,"pt-BR"));
+  const comparaveis=perfis.filter(p=>p.comparavel);
+  const linhas=Object.keys(COLECOES_SYNC).map(colecao=>({
+    colecao,rotulo:ROTULOS_COLECOES[colecao]||colecao,
+    servidor:comparaveis.reduce((a,p)=>a+((p.linhas.find(l=>l.colecao===colecao)||{}).servidor||0),0),
+    aparelho:comparaveis.reduce((a,p)=>a+((p.linhas.find(l=>l.colecao===colecao)||{}).aparelho||0),0),
+    erro:erroGeral||(comparaveis.some(p=>(p.linhas.find(l=>l.colecao===colecao)||{}).erro)?"falha ao contar":"")||null}));
+  const resumo={};
+  perfis.forEach(p=>{resumo[p.classe]=(resumo[p.classe]||0)+1;});
+  s.conferenciaContagem={uid:s.usuario.id,em:new Date().toISOString(),fila:s.fila.length,
+    linhas,perfis,resumo,erroGeral};
   salvar();render();
 }
 function syncContagemHTML(){
   const s=syncEstado(),c=s.conferenciaContagem;
   if(!c||!s.usuario||c.uid!==s.usuario.id)return "";
   const quando=new Date(c.em).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
-  const divergentes=c.linhas.filter(l=>l.erro||l.servidor!==l.aparelho);
-  return `<div style="margin-top:12px">
+  if(!Array.isArray(c.perfis))return `<div style="margin-top:12px">
     <strong>🔢 Servidor × aparelho</strong> <span class="muted">(conferido em ${quando})</span>
+    <p class="muted" style="margin-top:8px">Conferência no formato antigo, sem separar por perfil. Toque em “Conferir contagem” de novo para ver sincronizado, compartilhado, só neste aparelho e sem acesso separados.</p></div>`;
+  const divergentes=c.linhas.filter(l=>l.erro||l.servidor!==l.aparelho);
+  const fora=c.perfis.filter(p=>!p.comparavel);
+  const foraCategorias=fora.reduce((a,p)=>a+((p.linhas.find(l=>l.colecao==="categorias")||{}).aparelho||0),0);
+  const chips=[["compartilhado","🤝 Compartilhado"],["sincronizado","☁️ Sincronizado"],
+    ["local","📱 Só neste aparelho"],["sem-acesso","🚫 Sem acesso"]]
+    .filter(([k])=>c.resumo&&c.resumo[k])
+    .map(([k,r])=>`<span class="papel-selo">${r}: ${c.resumo[k]}</span>`).join(" ");
+  return `<div style="margin-top:12px">
+    <strong>🔢 Contagem por perfil</strong> <span class="muted">(conferido em ${quando})</span>
+    <p class="muted" style="margin-top:8px"><strong>Comparação justa:</strong> só perfis <strong>sincronizados/compartilhados ativos</strong> entram nos totais abaixo. Perfil só neste aparelho, sem acesso ou arquivado aparece separado e <strong>não gera alerta</strong>. A conta convidada vê <strong>somente o perfil compartilhado com ela</strong> — não todos os perfis deste aparelho.</p>
+    <p style="margin-top:8px">${chips}</p>
+    <strong style="display:block;margin-top:12px">Totais comparáveis</strong>
     <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:.92rem">
       <tr><th style="text-align:left;padding:4px 6px">Item</th><th style="text-align:right;padding:4px 6px">Servidor</th><th style="text-align:right;padding:4px 6px">Aparelho</th><th style="padding:4px 6px"></th></tr>
       ${c.linhas.map(l=>`<tr>
@@ -3945,8 +4046,24 @@ function syncContagemHTML(){
       </tr>`).join("")}
     </table>
     ${divergentes.length
-      ?`<p class="muted" style="margin-top:8px">⚠️ Há diferença de contagem. ${syncFilaPausada().length?`Há ${syncFilaPausada().length} item(ns) pausado(s) de perfil arquivado/sem acesso: eles não sobem sozinhos e explicam o aparelho ter mais que o servidor — veja o diagnóstico da fila abaixo.`:"Use “Baixar tudo de novo (reparo)” para trazer o que faltar; se o aparelho tiver mais, sincronize para subir."}</p>`
-      :`<p class="muted" style="margin-top:8px">✅ Contagens iguais: este aparelho tem tudo o que está no servidor para a sua conta.</p>`}
+      ?`<p class="muted" style="margin-top:8px">⚠️ Diferença <strong>dentro dos perfis comparáveis</strong>. ${syncFilaPausada().length?`Há ${syncFilaPausada().length} item(ns) pausado(s) — veja o diagnóstico da fila abaixo.`:"Use “Baixar tudo de novo (reparo)” para trazer o que faltar; se o aparelho tiver mais, sincronize para subir."}</p>`
+      :`<p class="muted" style="margin-top:8px">✅ <strong>Perfis comparáveis iguais</strong> no servidor e neste aparelho.${fora.length?` Fora da comparação: ${fora.length} perfil(is) local(is)/sem acesso/arquivado(s)${foraCategorias?`, incluindo <strong>${foraCategorias.toLocaleString("pt-BR")} categoria(s)</strong> que explicam o aparelho ter mais categorias no total geral`:""}.`:""}</p>`}
+    ${c.perfis.map(p=>{
+      const detalhe=p.linhas.filter(l=>l.colecao!=="perfis").map(l=>
+        `${esc(l.rotulo)} ${p.comparavel?`${l.erro?"—":l.servidor.toLocaleString("pt-BR")}/${l.aparelho.toLocaleString("pt-BR")}`:l.aparelho.toLocaleString("pt-BR")}`).join(" • ");
+      const igual=p.comparavel&&p.linhas.every(l=>!l.erro&&l.servidor===l.aparelho);
+      return `<div class="card" style="margin:8px 0;padding:12px">
+      <strong>${esc(p.nome)}</strong> <span class="papel-selo">${esc(p.rotulo)}</span>${p.arquivado?' <span class="papel-selo">📦 Arquivado</span>':""}
+      <span class="muted">código ${esc(p.codigo)} • papel: ${esc(p.papel)}${p.fila?` • fila: ${p.fila}${p.filaPausada?` (${p.filaPausada} pausado(s))`:""}`:""}</span>
+      <p class="muted" style="margin:6px 0">${p.comparavel
+        ?`${igual?"✅":"⚠️"} Servidor × aparelho neste perfil — ${detalhe}`
+        :`Fora da comparação — neste aparelho: ${detalhe}`}<br>${esc(p.explicacao)}</p>
+      ${p.comparavel&&!igual?`<div class="convite-acoes">
+        ${p.linhas.some(l=>!l.erro&&l.aparelho>l.servidor)&&["dono","editor"].includes(p.papel)
+          ?`<button class="btn sec" onclick="syncRecolocarFilaPerfil('${p.id}')">↩ Recolocar este perfil na fila</button>`:""}
+        ${p.linhas.some(l=>!l.erro&&l.servidor>l.aparelho)
+          ?`<button class="btn sec" onclick="syncReparoManual()">🩹 Baixar o que falta (reparo)</button>`:""}
+      </div>`:""}</div>`;}).join("")}
   </div>`;
 }
 let syncEmAndamento=null;
@@ -4786,7 +4903,7 @@ function viewEntrada(){
       <button class="btn sec" onclick="entradaTrocaEnviar()">Enviar estes dados para esta conta</button>
       <button class="btn sec" onclick="entradaTrocaApagar()">Apagar deste aparelho e baixar os desta conta</button>`
       :syncEstado().migracaoPendente?`<button class="btn" onclick="entradaConfirmarMigracao()">Confirmar migração e sincronizar</button>`:`<button class="btn sec" onclick="syncAgora({manual:true}).then(render)">Sincronizar agora</button>
-      <button class="btn sec" onclick="syncConferirContagem()">🔢 Conferir contagem: servidor × aparelho</button>
+      <button class="btn sec" onclick="syncConferirContagem()">🔢 Conferir contagem por perfil</button>
       <button class="btn sec" onclick="syncReparoManual()">🩹 Baixar tudo de novo (reparo)</button>
       ${(()=>{const r=usuario&&syncEstado().reparoPullPorConta[usuario.id];return r?`<p class="muted" style="margin-top:8px;font-size:.85rem">🩹 Reparo de sincronização concluído neste aparelho em ${new Date(r.em).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}${r.aplicados!=null?` (${r.aplicados} registro(s) conferido(s)/atualizado(s))`:""}.</p>`:`<p style="margin-top:8px;font-size:.9rem">🩹 <strong>Reparo ainda não rodou neste aparelho.</strong> Toque em “Sincronizar agora” com internet: o app baixa tudo de novo e traz o que faltar. Se o saldo divergir em outro aparelho, o reparo precisa rodar <strong>naquele</strong> aparelho, com a versão nova aberta.</p>`;})()}
       ${syncContagemHTML()}
