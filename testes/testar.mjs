@@ -123,6 +123,13 @@ check("header fixo sem respiro transparente", index.includes(".profile-bar{posit
 check("painel admin com respiro do header", index.includes('class="card admin-card"') && index.includes(".admin-card{scroll-margin-top:92px}"));
 check("FAB escondido no painel admin", index.includes('view==="entrada"&&contaDono()') && index.includes("if(esconderFab)fecharFabMenu()"));
 
+// 11. Resumo PC v40: fluxo sem sobrepor, eixo com margem, menu sem quebra, largura PC
+check("fluxo altura automática", index.includes(".barras{display:flex;align-items:stretch;gap:18px;padding-top:14px}") && !index.includes("height:190px"));
+check("barra com teto no PC", index.includes("max-width:132px"));
+check("gráfico saldo margem do eixo e card", index.includes("PADX=32") && index.includes("📈 Saldo dia a dia"));
+check("menu rótulos curtos sem quebra", index.includes('["orcamentos","🎯","Orçamentos"]') && index.includes("white-space:nowrap"));
+check("conteúdo PC largo e centrado", index.includes("max-width:960px") && index.includes("100vw - 1236px"));
+
 console.log(`Testes: ${ok} ok, ${falhas.length} falha(s)`);
 falhas.forEach(f => console.log("  ✗ " + f));
 process.exit(falhas.length ? 1 : 0);

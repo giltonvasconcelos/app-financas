@@ -120,16 +120,16 @@ html.fonte-muito-maior .tx-menu{width:min(340px,calc(100vw - 24px))}
 .perfil-card{width:100%;display:flex;gap:14px;align-items:center;background:var(--card);border-radius:var(--radius);padding:18px;margin-top:12px;text-align:left;border:2px solid transparent}
 .perfil-card.ativo{border-color:var(--accent2)}
 .perfil-card .saldo-p{margin-left:auto;font-weight:800;white-space:nowrap}
-.barras{display:flex;align-items:flex-end;gap:18px;height:190px;padding-top:26px}
-.barra-col{flex:1;text-align:center}
+.barras{display:flex;align-items:stretch;gap:18px;padding-top:14px}
+.barra-col{flex:1;text-align:center;display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
 .barra{border-radius:10px 10px 0 0;margin:0 auto;width:72%}
 .barra-val{font-size:.78rem;font-weight:700;margin-bottom:6px}
 .barra-lab{color:var(--muted);font-size:.82rem;margin-top:8px}
-.barra-stack{display:flex;flex-direction:column;justify-content:flex-end;margin:0 auto;width:72%;border-radius:10px 10px 0 0;overflow:hidden}
+.barra-stack{display:flex;flex-direction:column;justify-content:flex-end;margin:0 auto;width:72%;max-width:132px;border-radius:10px 10px 0 0;overflow:hidden}
 .barra-seg{width:100%}
 .barra-seg.previsto{opacity:.38;background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.35) 0 5px,transparent 5px 10px)}
 .fluxo-det{font-size:.72rem;color:var(--muted);line-height:1.45;margin-top:6px}
-.fluxo-det strong{color:#fff}
+.fluxo-det strong{color:var(--text)}
 .cartao-prev-linha{width:100%;display:flex;align-items:center;gap:10px;text-align:left;padding:10px 0;border-top:1px solid #24365a}
 .cartao-prev-linha .valor{margin-left:auto;font-weight:800;white-space:nowrap}
 .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:30;display:flex;align-items:flex-end;justify-content:center}
@@ -284,13 +284,13 @@ button.barra-col{background:none;color:inherit;font:inherit}
 .gaveta{position:fixed;top:0;right:0;bottom:0;width:min(320px,86vw);background:#16223a;z-index:29;padding:18px;overflow:auto;box-shadow:-12px 0 32px rgba(0,0,0,.5)}
 .gaveta h2{margin:2px 0 6px}
 .gaveta .grupo{color:var(--muted);font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;margin:18px 0 4px}
-.gaveta button.item,.sidebar button.item{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:12px 10px;font-weight:600;border-radius:12px}
+.gaveta button.item,.sidebar button.item{display:flex;gap:10px;white-space:nowrap;align-items:center;width:100%;text-align:left;padding:12px 10px;font-weight:600;border-radius:12px}
 .gaveta button.item.ativo,.sidebar button.item.ativo{background:var(--card2);color:var(--accent2)}
 .gaveta .fechar{float:right;font-size:1.4rem;padding:2px 10px}
 @media(min-width:900px){
- body{max-width:780px;margin:0 24px 0 276px;padding:28px 16px 48px}
+ body{max-width:960px;margin:0 24px 0 max(276px,calc(276px + (100vw - 1236px)/2));padding:28px 16px 48px}
  .bottomnav{display:none!important}
- .sidebar{display:flex;flex-direction:column;position:fixed;left:0;top:0;bottom:0;width:252px;background:#131f36;padding:22px 16px;overflow:auto;z-index:20;border-right:1px solid #24365a}
+ .sidebar{display:flex;flex-direction:column;position:fixed;left:0;top:0;bottom:0;width:252px;background:#131f36;padding:22px 16px;overflow:auto;scrollbar-width:thin;z-index:20;border-right:1px solid #24365a}
  .sidebar .marca{font-weight:800;font-size:1.15rem;margin:2px 8px 4px}
  .sidebar .grupo{color:var(--muted);font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;margin:18px 8px 4px}
  .fab{right:28px;bottom:28px}
@@ -840,7 +840,7 @@ function registrarErroLocal(origem,erro){
   try{
     const lista=JSON.parse(localStorage.getItem(ERROS_KEY)||"[]");
     const msg=String(erro&&erro.message||erro||"erro").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,"[e-mail]").slice(0,180);
-    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v39-20261227"});
+    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v40-20261227"});
     localStorage.setItem(ERROS_KEY,JSON.stringify(lista.slice(-30)));
   }catch(e){}
 }
@@ -899,7 +899,7 @@ function limparFilaDuplicada(){
 function diagnosticoSuporte(){
   const s=syncEstado(),integ=integridadeUltima||verificarIntegridadeLocal();
   return {
-    produto:"Finanças Casa e Negócio",versao:"financas-v39-20261227",
+    produto:"Finanças Casa e Negócio",versao:"financas-v40-20261227",
     geradoEm:new Date().toISOString(),
     aparelho:{tipo:matchMedia("(pointer:coarse)").matches?"celular/tablet":"computador",
       instalado:typeof instalarJa==="function"?instalarJa():false,
@@ -1144,20 +1144,20 @@ function txHTML(t){
 }
 function linhaSaldo(pid,mes){
   const {pontos}=saldoDiarioMes(pid,mes);
-  const W=520,H=150,PAD=14;
+  const W=520,H=150,PAD=14,PADX=32;
   const vals=pontos.map(p=>p.saldo);
   let min=Math.min(...vals),max=Math.max(...vals);
   if(min===max){min-=1;max+=1;}
-  const x=i=>PAD+i*(W-2*PAD)/Math.max(1,pontos.length-1);
+  const x=i=>PADX+i*(W-2*PADX)/Math.max(1,pontos.length-1);
   const y=v=>H-PAD-(v-min)/(max-min)*(H-2*PAD);
   const linha=pontos.map((p,i)=>`${x(i).toFixed(1)},${y(p.saldo).toFixed(1)}`).join(" ");
-  const area=`${PAD},${H-PAD} `+linha+` ${W-PAD},${H-PAD}`;
+  const area=`${PADX},${H-PAD} `+linha+` ${W-PADX},${H-PAD}`;
   const marcas=[0,Math.floor(pontos.length/2),pontos.length-1].map(i=>
     `<circle cx="${x(i)}" cy="${y(pontos[i].saldo)}" r="5" fill="#f28b93"/>
      <text x="${x(i)}" y="${H+2}" fill="#aac8dc" font-size="13" text-anchor="middle">${String(pontos[i].dia).padStart(2,"0")}/${mes.slice(5,7)}</text>`).join("");
-  return `<svg viewBox="0 0 ${W} ${H+16}" style="width:100%;margin-top:8px" role="img" aria-label="Gráfico de linha do saldo do mês">
+  return `<div class="card"><strong>📈 Saldo dia a dia</strong> <span class="muted">evolução no mês</span><svg viewBox="0 0 ${W} ${H+16}" style="width:100%;margin-top:8px;display:block" role="img" aria-label="Gráfico de linha do saldo do mês">
     <polygon points="${area}" fill="rgba(242,139,147,.14)"/>
-    <polyline points="${linha}" fill="none" stroke="#f28b93" stroke-width="3" stroke-linejoin="round"/>${marcas}</svg>`;
+    <polyline points="${linha}" fill="none" stroke="#f28b93" stroke-width="3" stroke-linejoin="round"/>${marcas}</svg></div>`;
 }
 /* ---------- Resumo clicável: cada painel abre o dado já filtrado ---------- */
 function abrirTransacoesResumo(aba){abaTx=aba;filtroStatus="todos";busca="";txDe="";txAte="";ir("transacoes");}
@@ -3658,7 +3658,7 @@ function suporteClienteHTML(){
   </div>`;
 }
 
-const APP_VERSAO="financas-v39-20261227";
+const APP_VERSAO="financas-v40-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -5438,10 +5438,10 @@ function itensMenu(){
       ["perfis","👥","Perfis"]]],
     ["Organizar",[
       ...((modOn("despesas")||modOn("receitas"))?[["categorias","🏷️","Categorias"]]:[]),
-      ...(modOn("orcamentos")?[["orcamentos","🎯","Orçamentos mensais"]]:[]),
-      ...(modOn("metas")?[["metas","🏁","Metas / objetivos"]]:[]),
-      ...(modOn("relatorios")?[["graficos","📊","Gráficos"],["relatorios","📑","Relatórios / extrato"]]:[])]],
-    ["Conta e dados",[["planos","💎","Planos"],["config","⚙️","Configurações do perfil"],
+      ...(modOn("orcamentos")?[["orcamentos","🎯","Orçamentos"]]:[]),
+      ...(modOn("metas")?[["metas","🏁","Metas"]]:[]),
+      ...(modOn("relatorios")?[["graficos","📊","Gráficos"],["relatorios","📑","Relatórios"]]:[])]],
+    ["Conta e dados",[["planos","💎","Planos"],["config","⚙️","Configurações"],
       ["importar","⬆️","Importar extrato"],["importar-cadastros","📥","Importar cadastros"],
       ["mais","💾","Backup e mais"],["entrada","👤","Conta e sincronização"],["privacidade","🔒","Privacidade e termos"]]]
   ];
