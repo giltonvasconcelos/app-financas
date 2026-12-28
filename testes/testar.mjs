@@ -118,6 +118,10 @@ check("ações admin exigem motivo", index.includes("function adminMotivo(") &&
 check("suporte do cliente com diagnóstico sanitizado", index.includes("function enviarSuporte()") &&
   index.includes("p_diagnostico:incluir?diagnosticoSuporte():null"));
 check("diagnóstico usa versão atual", index.includes('versao:"' + versao + '"'));
+// 10. Layout admin v39: header opaco e sem FAB sobre a busca
+check("header fixo sem respiro transparente", index.includes(".profile-bar{position:sticky;top:0;") && index.includes("box-shadow:0 0 0 16px var(--bg)"));
+check("painel admin com respiro do header", index.includes('class="card admin-card"') && index.includes(".admin-card{scroll-margin-top:92px}"));
+check("FAB escondido no painel admin", index.includes('view==="entrada"&&contaDono()') && index.includes("if(esconderFab)fecharFabMenu()"));
 
 console.log(`Testes: ${ok} ok, ${falhas.length} falha(s)`);
 falhas.forEach(f => console.log("  ✗ " + f));

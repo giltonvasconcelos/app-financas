@@ -274,7 +274,10 @@ button.barra-col{background:none;color:inherit;font:inherit}
 /* Menu híbrido (aprovado em simulação 26/12/2026): barra inferior no
    celular com Mais abrindo a gaveta completa, chip de perfil fixo no
    topo e coluna fixa no computador. */
-.profile-bar{position:sticky;top:10px;z-index:19;padding:10px 14px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+/* Header fixo sem respiro transparente: o halo opaco impede o texto da
+   tela (ex.: painel admin) de aparecer por trás/ao redor do perfil. */
+.profile-bar{position:sticky;top:0;z-index:19;padding:10px 14px;box-shadow:0 0 0 16px var(--bg),0 8px 24px rgba(0,0,0,.35)}
+.admin-card{scroll-margin-top:92px}
 .profile-bar .avatar{width:40px;height:40px;font-size:1.05rem}
 .sidebar{display:none}
 .gaveta-bg{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:28}
@@ -837,7 +840,7 @@ function registrarErroLocal(origem,erro){
   try{
     const lista=JSON.parse(localStorage.getItem(ERROS_KEY)||"[]");
     const msg=String(erro&&erro.message||erro||"erro").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,"[e-mail]").slice(0,180);
-    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v38-20261227"});
+    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v39-20261227"});
     localStorage.setItem(ERROS_KEY,JSON.stringify(lista.slice(-30)));
   }catch(e){}
 }
@@ -896,7 +899,7 @@ function limparFilaDuplicada(){
 function diagnosticoSuporte(){
   const s=syncEstado(),integ=integridadeUltima||verificarIntegridadeLocal();
   return {
-    produto:"Finanças Casa e Negócio",versao:"financas-v38-20261227",
+    produto:"Finanças Casa e Negócio",versao:"financas-v39-20261227",
     geradoEm:new Date().toISOString(),
     aparelho:{tipo:matchMedia("(pointer:coarse)").matches?"celular/tablet":"computador",
       instalado:typeof instalarJa==="function"?instalarJa():false,
@@ -3328,7 +3331,7 @@ async function aparelhoDefinirLimite(){
 }
 
 
-/* ---------- Painel global do administrador/dono (v38) ----------
+/* ---------- Painel global do administrador/dono (v38; layout v39) ----------
    Só aparece para contaDono(), mas isso é conveniência visual: cada RPC
    administrativa confere public.app_donos no servidor. O painel trabalha
    apenas com metadados operacionais (conta, plano, aparelhos, atividade,
@@ -3550,7 +3553,7 @@ function adminHTML(){
   if(!contaDono())return "";
   const r=adminEstado.resumo,m=r&&r.metricas||{};
   const planos=m.planos||{};
-  return `<div class="card"><h3 style="margin:0 0 4px">🛠️ Painel do administrador</h3>
+  return `<div class="card admin-card"><h3 style="margin:0 0 4px">🛠️ Painel do administrador</h3>
   <p class="muted" style="margin-top:6px">Contas, aparelhos, planos, atividade, suporte e auditoria do app inteiro.
   <strong style="color:#fff">Sem saldo, lançamento, descrição, categoria, conta ou cartão de cliente.</strong>
   Toda consulta de conta e toda alteração ficam auditadas no servidor.</p>
@@ -3655,7 +3658,7 @@ function suporteClienteHTML(){
   </div>`;
 }
 
-const APP_VERSAO="financas-v38-20261227";
+const APP_VERSAO="financas-v39-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -5410,7 +5413,9 @@ function render(manterFoco){
   $app.innerHTML=(views[view]||viewResumo)();
   const semNav=view==="onboarding";
   document.getElementById("bottomnav").style.display=semNav?"none":"";
-  document.getElementById("fab").style.display=(semNav||!podeEditarPerfil(perfilAtivo()))?"none":"";
+  const esconderFab=semNav||!podeEditarPerfil(perfilAtivo())||(view==="entrada"&&contaDono());
+  document.getElementById("fab").style.display=esconderFab?"none":"";
+  if(esconderFab)fecharFabMenu(); // no painel admin o "+" não cobre a busca
   let nav=[["resumo","Resumo"],["contas","Contas"],["transacoes","Transações"],["cartoes","Cartões"],["mais","Mais"]];
   nav=nav.filter(([k])=>k==="resumo"||k==="mais"||(k==="contas"&&contasVisiveis())||(k==="transacoes"&&(modOn("despesas")||modOn("receitas")||contasVisiveis()))||(k==="cartoes"&&modOn("cartoes")));
   const navAtivo=["mais","categorias","graficos","relatorios","orcamentos","metas","config","planos","importar","importar-cadastros","privacidade","perfis","entrada"].includes(view)?"mais":view;
