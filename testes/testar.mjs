@@ -164,6 +164,9 @@ check("limpeza arquivado enfileira à mão", index.includes("arquivadosFila") &&
 check("limpeza nunca pré-seleciona tudo (v43)", index.includes("NUNCA pré-selecionar tudo") && index.includes("limpezaCatsSelecao=new Set();"));
 check("limpeza protege principais + trava >50", index.includes("categoria principal protegida") && index.includes('digite LIMPAR'));
 check("limpeza chave perfil+id", index.includes('chave:perfilId+"|"+c.id') && index.includes("c.perfilId===snap.perfilId"));
+check("principal errada reparenta pela folha (v44)", index.includes("sob principal errada = reparentar") && index.includes("CAT_REPARENT[folha]"));
+check("prévia mostra principal zerada + reconcilia (v44)", index.includes("mesmo zeradas") && index.includes("classificado(s) na prévia"));
+check("árvore mostra arquivada com uso (v44)", index.includes("arquivada com uso aparece (v44)"));
 console.log(`Testes: ${ok} ok, ${falhas.length} falha(s)`);
 falhas.forEach(f => console.log("  ✗ " + f));
 process.exit(falhas.length ? 1 : 0);

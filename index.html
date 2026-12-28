@@ -840,7 +840,7 @@ function registrarErroLocal(origem,erro){
   try{
     const lista=JSON.parse(localStorage.getItem(ERROS_KEY)||"[]");
     const msg=String(erro&&erro.message||erro||"erro").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,"[e-mail]").slice(0,180);
-    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v43-20261227"});
+    lista.push({em:new Date().toISOString(),origem:String(origem||"app").slice(0,40),mensagem:msg,versao:"financas-v44-20261227"});
     localStorage.setItem(ERROS_KEY,JSON.stringify(lista.slice(-30)));
   }catch(e){}
 }
@@ -899,7 +899,7 @@ function limparFilaDuplicada(){
 function diagnosticoSuporte(){
   const s=syncEstado(),integ=integridadeUltima||verificarIntegridadeLocal();
   return {
-    produto:"Finanças Casa e Negócio",versao:"financas-v43-20261227",
+    produto:"Finanças Casa e Negócio",versao:"financas-v44-20261227",
     geradoEm:new Date().toISOString(),
     aparelho:{tipo:matchMedia("(pointer:coarse)").matches?"celular/tablet":"computador",
       instalado:typeof instalarJa==="function"?instalarJa():false,
@@ -3677,7 +3677,7 @@ function suporteClienteHTML(){
   </div>`;
 }
 
-const APP_VERSAO="financas-v43-20261227";
+const APP_VERSAO="financas-v44-20261227";
 const SYNC_LOTE=200;
 async function syncEnviarLinhas(tabela,linhas){
   const resp=await fetch(SYNC_CONFIG.url+"/rest/v1/"+tabela,{
@@ -8015,14 +8015,30 @@ function planoCategoriasPrincipais(pid){
   // Já no desenho (subcategoria de uma principal) não entra de novo:
   // ex. "Cartões de crédito > Ajustes" vira "Outros > Ajustes", que não
   // pode ser confundido com o "Outros > Ajustes" antigo do clone.
-  const jaNoDesenho=c=>{
+  // v44: duplicada aninhada sob a principal ERRADA (ex. "Pessoal e lazer"
+  // sob Outras Despesas, episódio 27/12 23h35: prévia Pessoal zerada e os
+  // 15 lançamentos dentro de Outras) não está "no desenho": o alvo é
+  // buscado pelo caminho, pela folha e pela origem guardada.
+  const alvoDe=c=>{
+    const folha=normNomeCat(c.nome), caminho=normNomeCat(rotuloDe[c.id]);
+    const origem=normNomeCat(c.origem||""), origemFolha=origem.split(" > ").pop();
+    return CAT_REPARENT[caminho]||CAT_REPARENT[folha]||CAT_REPARENT[origem]||CAT_REPARENT[origemFolha]||null;
+  };
+  const paiPrincipal=c=>{
     const pai=c.paiId?cats.find(x=>x.id===c.paiId):null;
-    return !!(pai&&CAT_PRINCIPAIS.some(([n,tipo])=>normNomeCat(n)===normNomeCat(pai.nome)&&tipo===pai.tipo));
+    if(!pai||pai.paiId)return null;
+    const canon=CAT_PRINCIPAIS.find(([n,tipo])=>normNomeCat(n)===normNomeCat(pai.nome)&&tipo===pai.tipo);
+    return canon?canon[0]:null;
+  };
+  const jaNoDesenho=c=>{
+    const pp=paiPrincipal(c);if(!pp)return false;
+    const alvo=alvoDe(c);
+    return !alvo||alvo[0]===pp; // sob principal errada = reparentar
   };
   const reparentar=[];
   cats.forEach(c=>{
     if(jaNoDesenho(c))return;
-    const alvo=CAT_REPARENT[normNomeCat(rotuloDe[c.id])];
+    const alvo=alvoDe(c);
     if(alvo&&!(principais[alvo[0]].existe&&principais[alvo[0]].id===c.id))
       reparentar.push({id:c.id,rotulo:rotuloDe[c.id],principal:alvo[0],neutra:!!alvo[1]});
   });
@@ -8063,10 +8079,15 @@ function planoCategoriasPrincipais(pid){
   const destinoFinalCat=c=>{
     const r=reparentar.find(x=>x.id===c.id)||achatar.find(x=>x.id===c.id);
     if(r)return{principal:r.principal,neutra:r.neutra};
+    const alvo=alvoDe(c);
+    if(alvo&&!(principais[alvo[0]].existe&&principais[alvo[0]].id===c.id))
+      return{principal:alvo[0],neutra:!!alvo[1]};
+    const pp=paiPrincipal(c);
+    if(pp)return{principal:pp,neutra:!!c.neutra};
     const pai=c.paiId?cats.find(x=>x.id===c.paiId):null;
     const base=pai||c;
-    const ehPrincipal=CAT_PRINCIPAIS.some(([n,tipo])=>normNomeCat(n)===normNomeCat(base.nome)&&tipo===base.tipo);
-    const canon=CAT_PRINCIPAIS.find(([n,tipo])=>normNomeCat(n)===normNomeCat(base.nome)&&tipo===base.tipo);return{principal:canon?canon[0]:base.nome,neutra:!!c.neutra};
+    const canon=CAT_PRINCIPAIS.find(([n,tipo])=>normNomeCat(n)===normNomeCat(base.nome)&&tipo===base.tipo);
+    return{principal:canon?canon[0]:base.nome,neutra:!!c.neutra};
   };
   const totais={};
   const somaTotal=(principal,neutra,tipo,valor)=>{
@@ -8107,23 +8128,22 @@ function planoCategoriasPrincipais(pid){
   const ehDespPrincipal=c=>!!c&&!c.paiId&&c.tipo==="despesa"&&
     DESP_PRINCIPAIS.some(n=>normNomeCat(n)===normNomeCat(c.nome));
   const finalPrincipalDesp=c=>{
-    const r=reparentar.find(x=>x.id===c.id)||achatar.find(x=>x.id===c.id);
-    if(r)return r.principal;
-    const pai=c.paiId?cats.find(x=>x.id===c.paiId):null;
-    if(pai&&ehDespPrincipal(pai))return DESP_PRINCIPAIS.find(n=>normNomeCat(n)===normNomeCat(pai.nome));
-    return null;
+    const d=destinoFinalCat(c);
+    return DESP_PRINCIPAIS.includes(d.principal)?d.principal:null;
   };
-  const despesasFora=cats.filter(c=>c.tipo==="despesa"&&!c.arquivada&&
+  const despesasFora=cats.filter(c=>c.tipo==="despesa"&&(!c.arquivada||usoFinal[c.id]>0)&&
     !arquivar.includes(c.id)&&!ehDespPrincipal(c)&&!finalPrincipalDesp(c))
     .map(c=>({id:c.id,rotulo:rotuloDe[c.id],uso:usoFinal[c.id]||0}));
   const arvoreDespesas=DESP_PRINCIPAIS.map(nome=>{
     const subs=[];
     cats.forEach(c=>{
-      if(c.tipo!=="despesa"||c.arquivada||arquivar.includes(c.id))return;
-      if(finalPrincipalDesp(c)!==nome)return;
+      if(c.tipo!=="despesa"||arquivar.includes(c.id))return;
+      if(c.arquivada&&!(usoFinal[c.id]>0))return; // arquivada com uso aparece (v44)
+      if(ehDespPrincipal(c)||finalPrincipalDesp(c)!==nome)return;
       const r=reparentar.find(x=>x.id===c.id)||achatar.find(x=>x.id===c.id);
-      subs.push({nome:c.nome,antes:rotuloDe[c.id],neutra:r?r.neutra:!!c.neutra,
-        uso:usoFinal[c.id]||0,renomeavel:!!r});
+      const d=destinoFinalCat(c);
+      subs.push({nome:c.nome,antes:rotuloDe[c.id],neutra:d.neutra,
+        uso:usoFinal[c.id]||0,renomeavel:!!r,arquivada:!!c.arquivada});
     });
     clones.filter(cl=>cl.tipo==="despesa"&&cl.principal===nome)
       .forEach(cl=>subs.push({nome:cl.rotulo.split(" > ").pop()+" (despesa)",
@@ -8147,23 +8167,31 @@ function formCategoriasPrincipais(){
   if(!exigirEdicaoPerfil())return;
   const p=planoCategoriasPrincipais(state.activeProfileId);
   const ordem=["Casa e Moradia","Saúde e Educação","Pessoal e Lazer","Outras Despesas","Salário","Cashback","Serviços Extras","Outras Receitas"];
-  const linhas=p.totais
-    .filter(t=>ordem.includes(t.principal))
-    .sort((a,b)=>ordem.indexOf(a.principal)-ordem.indexOf(b.principal)||(a.neutra?1:0)-(b.neutra?1:0))
-    .map(t=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--border,#2a3a55)">
+  // v44: as 8 principais sempre aparecem, mesmo zeradas — linha sumida
+  // escondeu o Pessoal e Lazer zerado na prévia de 27/12 23h35.
+  const linhas=ordem.flatMap(nome=>{
+    const ts=p.totais.filter(t=>t.principal===nome)
+      .sort((a,b)=>(a.neutra?1:0)-(b.neutra?1:0));
+    if(!ts.length)ts.push({principal:nome,neutra:false,qtd:0,valor:0});
+    return ts.map(t=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--border,#2a3a55)">
       <span>${t.neutra?"↳ neutra (fora do total próprio)":"<strong style=\"color:#fff\">"+esc(t.principal)+"</strong>"}
       <span class="sub" style="display:block">${t.qtd} lançamento(s) • todo o período</span></span>
-      <strong style="margin-left:auto;white-space:nowrap">${fmt(t.valor)}</strong></div>`).join("");
+      <strong style="margin-left:auto;white-space:nowrap">${fmt(t.valor)}</strong></div>`);
+  }).join("");
+  const foraTotais=p.totais.filter(t=>!ordem.includes(t.principal));
+  const reconcilia=p.totais.reduce((a,t)=>a+t.qtd,0);
   const arvore=p.arvoreDespesas.map(a=>`<div style="margin-top:10px">
     <strong style="color:#fff">${esc(a.principal)}</strong>
     <span class="muted">${a.usoDireto?a.usoDireto+" lançamento(s) direto(s) nela • ":""}${a.subs.length} subcategoria(s)</span>
-    ${a.subs.map(s=>`<p class="muted" style="margin:4px 0 4px 14px">↳ ${esc(s.nome)}${s.neutra?' <span class="tag">neutra — fora do total próprio</span>':""} — ${s.uso} lançamento(s)${s.antes&&s.antes!==s.nome?' <span class="sub">antes: '+esc(s.antes)+"</span>":""}</p>`).join("")}
+    ${a.subs.map(s=>`<p class="muted" style="margin:4px 0 4px 14px">↳ ${esc(s.nome)}${s.arquivada?' <span class="tag">arquivada</span>':""}${s.neutra?' <span class="tag">neutra — fora do total próprio</span>':""} — ${s.uso} lançamento(s)${s.antes&&s.antes!==s.nome?' <span class="sub">antes: '+esc(s.antes)+"</span>":""}</p>`).join("")}
   </div>`).join("");
   abrirModal(`<h2>Categorias principais — despesas e receitas</h2>
   <p class="muted">Despesas em <strong style="color:#fff">Casa e Moradia, Saúde e Educação, Pessoal e Lazer e Outras Despesas</strong>;
   receitas em <strong style="color:#fff">Salário, Cashback, Serviços Extras e Outras Receitas</strong> (4 receitas + 4 despesas, Gilton 27/12/2026 23h26).
   As categorias atuais viram <strong style="color:#fff">subcategorias</strong>, em todo o histórico — sem apagar nada e <strong style="color:#fff">sem alterar valores</strong>.</p>
   <div class="card" style="margin-top:10px"><strong>Prévia (nada aplicado ainda)</strong>${linhas}
+  ${foraTotais.length?`<p class="muted" style="margin-top:10px">⚠️ <strong style="color:#fff">Fora das 8 principais:</strong> ${foraTotais.map(t=>esc(t.principal)+" — "+t.qtd+" lançamento(s) • "+fmt(t.valor)).join("; ")}.</p>`:""}
+  <p class="muted">Conferência: ${reconcilia} lançamento(s) de receita/despesa classificado(s) na prévia.</p>
   <p class="muted" style="margin-top:10px">${p.reparentar.filter(r=>{const c=state.categorias.find(x=>x.id===r.id);return c&&c.tipo==="despesa";}).length} categoria(s) de despesa viram subcategoria, ${p.clones.filter(cl=>cl.tipo==="despesa").length} clone(s) de despesa,
   ${p.mover.filter(m=>m.destino.principal==="Outras Despesas"||(m.destino.clone&&m.destino.clone.tipo==="despesa")).length} lançamento(s) trocam de categoria com a tag “antes: …” e ${p.arquivar.filter(id=>{const c=state.categorias.find(x=>x.id===id);return c&&c.tipo==="despesa";}).length} categoria(s) de despesa sem uso são
   <strong style="color:#fff">arquivadas, nunca apagadas</strong>. O caminho antigo fica guardado em “antes: …”.</p>
@@ -8224,7 +8252,7 @@ function confirmarCategoriasPrincipais(){
     nomesFinais.add(normNomeCat(c.nome));
     c.paiId=idPrincipal[r.principal];
     if(usoCategoria(c.id).tx>0)delete c.arquivada; // sub com uso nunca fica escondida
-    if(r.neutra)c.neutra=true;
+    if(r.neutra)c.neutra=true;else delete c.neutra;
     c.cor=(state.categorias.find(x=>x.id===idPrincipal[r.principal])||{}).cor||c.cor;
   });
   p.mover.forEach(m=>{
